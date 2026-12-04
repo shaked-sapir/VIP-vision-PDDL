@@ -198,3 +198,56 @@ First pixel task started at about 18:55 (blocksworld fold 0, `ise-6000-04`);
 the other 24 tasks wait on queue priority. First cell checked:
 `ROSAME-I_26__res=native__ep=5000__mode=fixed`, 4,104 epochs, stopped by the
 600 s clock, predictive metrics present.
+
+19:17: the queue estimated the pending pixel arrays to start between 20:00
+today (blocksworld) and 2026-12-06 16:00 (depot, gripper), while RTX 4090
+nodes were idle. Native frames are 630x224 in hanoi and 187x187 in npuzzle
+(hanoi peaked at 14 GB on the earlier runs), so the pending hanoi and npuzzle
+arrays were changed to `rtx_4090|rtx_6000`, excluding `cs-4090-09`
+(`scontrol update`). The five hanoi tasks started at once on RTX 4090 nodes.
+Epoch counts within 600 s depend on the card, so the card of every task is
+listed in the results. The per-user GPU limit (`QOSMaxGRESPerUser`) now holds
+the rest.
+
+### Coordinator requests of 2026-12-04 evening, and what was done
+
+1. **Wider GPU choice.** Hanoi and npuzzle were already moved to
+   `rtx_4090|rtx_6000` (above). Npuzzle has no earlier native-size peak on
+   record; its frames are 187x187, a fifth of hanoi's pixels per corpus, and
+   its first task runs on a 24 GB card (peak reported in the results).
+   Blocksworld stays on 48 GB cards: its earlier peaks were 19.8 to 21.4 GB of
+   the 24.5 GB a 4090 has, which is not safe headroom. The account has one
+   association (`sternron`, QoS `normal`, partition chosen by the scheduler);
+   no other partition or QoS is available to it. Since 19:23 the account is at
+   its per-user GPU limit (`QOSMaxGRESPerUser`): 7 pixel tasks run beside the
+   other session's server, so the queue priority is no longer what holds the
+   blocksworld and npuzzle tasks.
+2. **Two arms of a task on one card: not done.** Blocksworld fold 0, the five
+   hanoi folds and npuzzle fold 0 were already running unshared, so sharing
+   the remaining folds would put shared and unshared rows inside one domain's
+   30 cells, with different epoch counts for the same 600 s. It would also not
+   shorten the experiment: depot and gripper do not fit twice on a 96 GB card
+   (gripper peaks at 52 to 65 GB alone) and they are what the experiment
+   waits for.
+3. **Depot and gripper, 96 GB cards.** At 19:37: 9 nodes, 4 of them down
+   (`ise-6000p-02/03/04/06`); the 5 that are up (34 cards) are fully
+   allocated; 18 pending jobs of other users ask for the same cards; the
+   scheduler's start estimate for both arrays is 2026-12-06 15:55. A 48 GB
+   card does not fit gripper (52 to 65 GB) and fits depot only in some folds
+   (34 to 54 GB). `--mem` is host RAM and does not change this. The memory is
+   the frames of the training traces at native size passing through the
+   encoder; a smaller batch would change the optimisation and so the result,
+   so nothing was changed.
+
+**Test states.** The folds were frozen under the old rule (`plan_only`), by a
+deployed commit that predates the `test_states_rule` option. They were not
+refrozen. `benchmark/run_config_small_image_qwen.yaml` now sets
+`test_states_rule: min_distinct` for any later freeze. After the pixel arms
+end, every row is re-scored under `min_distinct` with
+`benchmark/rescore_predictive_metrics.py`, and both are reported. Trial on the
+symbolic npuzzle rows: 120 of 120 rows scored under `min_distinct` (96 of 120
+under `plan_only`).
+
+Not mine, found on the way: `benchmark/test_image_run_configs.py::test_the_large_image_config_keeps_the_large_sweep_settings`
+fails on the current branch (`test_states_rule` is `min_distinct` in the large
+image config and `plan_only` in `run_config_large.yaml`).

@@ -26,6 +26,7 @@ shared:
   conflict_group_strategy: largest
   fluent_branch_mode: single
   events_tracing: false
+  test_states_rule: min_distinct          # S_test rule; the 2026-12-04 folds were frozen under plan_only and re-scored (docs/image-experiments-small-qwen.md)
   normalize: false                      # cells read training/image_trajectories/ as it is
   resume: true
   # Symbolic ROSAME arms: the small-data settings of run_config.yaml.
