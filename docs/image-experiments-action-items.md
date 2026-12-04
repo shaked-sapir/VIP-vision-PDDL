@@ -285,6 +285,16 @@ are unreliable.
   sessions: image repetition statistics, object detection quality, Qwen
   throughput, classification cache, test-state generator fix, then the small
   corpora with Qwen.
+- **2026-12-04** Classification cache built (branch `claude/classification-cache-752469`):
+  each distinct image is classified once per corpus and classifier
+  configuration, results in `<corpus>/classification_cache/`; switched on by
+  `image_inference.classification_cache: true` in `config.yaml` or
+  `infer_image_subset --classification-cache on`. Also
+  `skip_frames_of_gt_setup: init_final`, which leaves the two endpoint frames
+  unclassified (their states are written fully masked; fold preparation
+  replaces them with ground truth) and reports the usage row's rates on
+  interior frames. Tested with fake backends only; no VLM call was made.
+  Object detection still makes one call per problem.
 - **2026-11-26** Pre-check of gpt-5.4, GPT-5.6 Sol and GPT-5.6 Luna run (1.7),
   about $14.50 on the OpenAI account. Sol without reasoning is the only one
   that removes the gripper hand swap.

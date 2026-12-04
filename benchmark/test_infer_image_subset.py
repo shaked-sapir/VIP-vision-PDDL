@@ -118,3 +118,58 @@ def test_usage_log_round_trips(tmp_path: Path) -> None:
     for row in ROWS:
         append_usage(log, row)
     assert read_usage(log) == ROWS
+
+
+def test_cache_usage_is_empty_without_a_cache_and_read_from_the_classifier_with_one() -> None:
+    from benchmark.infer_image_subset import classification_cache_usage
+
+    usage = {"classification_cache_hits": 7, "classification_cache_misses": 3}
+    assert classification_cache_usage(SimpleNamespace(fluent_classifier=SimpleNamespace())) == {}
+    assert classification_cache_usage(
+        SimpleNamespace(fluent_classifier=SimpleNamespace(cache_usage=lambda: usage))) == usage
+
+
+def test_summary_totals_cache_hits_and_misses_apart_from_calls() -> None:
+    rows = [
+        {**ROWS[0], "classification_cache_hits": 6, "classification_cache_misses": 4},
+        {**ROWS[0], "problem": "c", "classification_cache_hits": 10, "classification_cache_misses": 0},
+    ]
+    summary = summarise(rows)
+
+    assert summary["classification_cache_hits"] == 16
+    assert summary["classification_cache_misses"] == 4
+    assert summary["calls"] == 20
+    assert "classification_cache_hits" not in summarise(ROWS)
+
+
+class TestInferenceOptions:
+    def test_an_absent_block_is_both_options_off(self) -> None:
+        from benchmark.data_generator import InferenceOptions
+        from src.utils.gt_setup import GtSetup
+
+        options = InferenceOptions.from_config({})
+        assert options == InferenceOptions(False, GtSetup.NONE)
+        assert options.cache_dir(Path("anywhere")) is None
+
+    def test_the_block_switches_both_on(self, tmp_path: Path) -> None:
+        from benchmark.data_generator import InferenceOptions
+        from src.utils.gt_setup import GtSetup
+
+        options = InferenceOptions.from_config({"image_inference": {
+            "classification_cache": True, "skip_frames_of_gt_setup": "init_final"}})
+        problem_dir = tmp_path / "corpus" / "training" / "image_trajectories" / "problem3"
+
+        assert options.unclassified_gt_setup is GtSetup.INIT_FINAL
+        assert options.cache_dir(problem_dir) == tmp_path / "corpus" / "classification_cache"
+
+    def test_a_cache_outside_a_corpus_is_an_error(self, tmp_path: Path) -> None:
+        from benchmark.data_generator import InferenceOptions
+
+        with pytest.raises(ValueError):
+            InferenceOptions(classification_cache=True).cache_dir(tmp_path / "loose" / "problem0")
+
+    def test_an_unknown_setup_is_an_error(self) -> None:
+        from benchmark.data_generator import InferenceOptions
+
+        with pytest.raises(ValueError, match="unknown gt_setup"):
+            InferenceOptions.from_config({"image_inference": {"skip_frames_of_gt_setup": "both"}})

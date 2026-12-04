@@ -67,6 +67,14 @@ openai_gpt56_luna:
   object_detection_model: {model_name: "gpt-5.6-luna", temperature: 0.0}
   fluent_classification_model: {model_name: "gpt-5.6-luna", temperature: 0.0}
 
+# VLM inference over an image pool (benchmark/data_generator.py::run_inference,
+# benchmark/infer_image_subset.py). An absent block is both options off.
+image_inference:
+  classification_cache: false      # true: each distinct image is classified once per corpus and
+                                   # classifier configuration; results in <corpus>/classification_cache/
+  skip_frames_of_gt_setup: none    # init_final: the first and last frame are not classified and their
+                                   # states are written fully masked (init | final | init_final | none)
+
 # Default Paths
 paths:
   domains_dir: "src/domains"

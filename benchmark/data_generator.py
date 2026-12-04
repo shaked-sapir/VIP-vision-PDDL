@@ -26,6 +26,7 @@ Output structure (``src/utils/corpus_layout.py``):
 import re
 import shutil
 import sys
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
@@ -54,7 +55,14 @@ from src.trace_generation.sources import (
     WalkConfig,
 )
 from src.utils.config import load_config
-from src.utils.corpus_layout import GT_SUBPATH, IMAGE_POOL_SUBPATH, POOL_SUBPATH
+from src.utils.corpus_layout import (
+    CLASSIFICATION_CACHE_SUBPATH,
+    GT_SUBPATH,
+    IMAGE_POOL_SUBPATH,
+    POOL_SUBPATH,
+    corpus_root,
+)
+from src.utils.gt_setup import GtSetup
 
 if TYPE_CHECKING:
     from src.trace_generation.corpus import Corpus
@@ -71,6 +79,48 @@ def _example_dir(domain_config: dict) -> Optional[Path]:
     if not path.is_dir():
         raise FileNotFoundError(f"example_dir {path} from config.yaml does not exist")
     return path
+
+
+INFERENCE_CONFIG_KEY = "image_inference"
+
+
+@dataclass(frozen=True)
+class InferenceOptions:
+    """The ``image_inference`` block of ``config.yaml``.
+
+    Attributes:
+        classification_cache: Classify each distinct image once per corpus and
+            classifier configuration, reusing the result.
+        unclassified_gt_setup: The GT setup whose endpoint frames are not classified.
+    """
+
+    classification_cache: bool = False
+    unclassified_gt_setup: GtSetup = GtSetup.NONE
+
+    @classmethod
+    def from_config(cls, config: dict) -> "InferenceOptions":
+        """The options of a loaded ``config.yaml``; an absent block is the defaults.
+
+        Raises:
+            ValueError: on an unknown ``skip_frames_of_gt_setup``.
+        """
+        block = config.get(INFERENCE_CONFIG_KEY) or {}
+        return cls(
+            classification_cache=bool(block.get("classification_cache", False)),
+            unclassified_gt_setup=GtSetup.parse(block.get("skip_frames_of_gt_setup") or GtSetup.NONE),
+        )
+
+    def cache_dir(self, problem_dir: Optional[Path]) -> Optional[Path]:
+        """The cache folder of the corpus ``problem_dir`` belongs to, or ``None`` when off.
+
+        Raises:
+            ValueError: if the cache is on and ``problem_dir`` is not in a corpus pool.
+        """
+        if not self.classification_cache:
+            return None
+        if problem_dir is None:
+            raise ValueError("the classification cache needs the problem folder to find its corpus")
+        return corpus_root(problem_dir) / CLASSIFICATION_CACHE_SUBPATH
 
 
 def _protocol_tag(example_dir: Optional[Path]) -> str:
@@ -194,11 +244,23 @@ def _rendered(source: TraceSource, domain: Optional[str],
 
 # ── Inference over emitted problem folders ───────────────────────────────
 
-def _build_handler(domain: str, vendor: str, inference_workers: int):
-    """The domain's inference handler, configured from ``config.yaml``."""
+def _build_handler(domain: str, vendor: str, inference_workers: int, *,
+                   problem_dir: Optional[Path] = None,
+                   options: Optional[InferenceOptions] = None):
+    """The domain's inference handler, configured from ``config.yaml``.
+
+    Args:
+        problem_dir: The problem folder to be classified; names the corpus the
+            classification cache belongs to.
+        options: Overrides the config's ``image_inference`` block.
+    """
     registry = _DOMAIN_REGISTRY[domain]
-    domain_config = load_config()["domains"][registry["config_key"]]
+    config = load_config()
+    domain_config = config["domains"][registry["config_key"]]
+    options = options or InferenceOptions.from_config(config)
     return registry["handler_class"](
+        classification_cache_dir=options.cache_dir(problem_dir),
+        unclassified_gt_setup=options.unclassified_gt_setup,
         domain_name=domain_config.get("gym_domain_name", registry["config_key"]),
         pddl_domain_file=Path(domain_config["domain_file"]),
         vendor=vendor,
@@ -225,7 +287,7 @@ def run_inference(domain: str, image_trajectories_dir: Path, *, vendor: str = "o
         name = problem_dir.name
         print(f"[{index + 1}/{len(problem_dirs)}] Inferring {name}...")
         try:
-            handler = _build_handler(domain, vendor, inference_workers)
+            handler = _build_handler(domain, vendor, inference_workers, problem_dir=problem_dir)
             handler.run_pipeline(problem_name=name, images_path=problem_dir)
             done.append(problem_dir)
             print(f"  ✓ {name}\n")

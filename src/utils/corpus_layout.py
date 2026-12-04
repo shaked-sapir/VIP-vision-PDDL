@@ -4,6 +4,7 @@
     <corpus>/training/image_trajectories/problemN/  image pool: pddl, GT json, frames,
                                                     inferred .trajectory + .masking_info
     <corpus>/gt_trajectories/problemN/              the GT trajectory
+    <corpus>/classification_cache/                  per-image VLM classification results
 
 A simulated run reads the symbolic pool, an image run reads the image pool,
 and neither reads across. Normalizing an image pool writes its text files to
@@ -19,6 +20,7 @@ POOL_SUBPATH = Path("training") / "trajectories"
 IMAGE_POOL_SUBPATH = Path("training") / "image_trajectories"
 IMAGE_POOL_NORMALIZED_SUBPATH = Path("training") / "image_trajectories_normalized"
 GT_SUBPATH = Path("gt_trajectories")
+CLASSIFICATION_CACHE_SUBPATH = Path("classification_cache")
 
 #: Directory names an image problem folder may sit under.
 IMAGE_POOL_DIR_NAMES = frozenset({IMAGE_POOL_SUBPATH.name, IMAGE_POOL_NORMALIZED_SUBPATH.name})
