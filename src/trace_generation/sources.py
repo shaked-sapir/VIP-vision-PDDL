@@ -28,7 +28,7 @@ import random
 from abc import ABC, abstractmethod
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Sequence, Set, Tuple
 
 from src.trace_generation import pddl_bridge
 from src.trace_generation.trace_step import TraceStep
@@ -141,6 +141,7 @@ def walk_problem(
     max_steps: int,
     preserve_solvability: bool = False,
     stop_at_goal: bool = False,
+    min_distinct_states: int = 0,
     max_planning_time: int = DEFAULT_MAX_PLANNING_TIME,
     max_replanning_time: int = DEFAULT_MAX_REPLANNING_TIME,
     max_random_trials: int = DEFAULT_MAX_RANDOM_TRIALS,
@@ -159,6 +160,10 @@ def walk_problem(
             corpus walk does not need it and it is expensive.
         stop_at_goal: Stop once the plan runs to completion, instead of
             continuing with random actions up to ``max_steps``.
+        min_distinct_states: A guided walk that ends early (the goal reached
+            under ``stop_at_goal``, or no plan found) continues with random
+            actions until it has visited this many distinct states, the
+            initial one included, or ``max_steps`` is spent. ``0`` disables it.
         max_planning_time: Planner timeout, in seconds.
         max_replanning_time: Solvability-check timeout, in seconds.
         max_random_trials: Random actions tried per substitution when
@@ -189,6 +194,7 @@ def walk_problem(
             simulator, problem, resolved, fluents, state, rng,
             p_rnd=p_rnd, max_steps=max_steps,
             preserve_solvability=preserve_solvability, stop_at_goal=stop_at_goal,
+            min_distinct_states=min_distinct_states,
             max_planning_time=max_planning_time,
             max_replanning_time=max_replanning_time,
             max_random_trials=max_random_trials,
@@ -210,6 +216,25 @@ def _random_walk(simulator: Any, resolved: Sequence[Tuple[Any, List[Any]]],
         state = step.next_state
 
 
+def _walk_until_distinct(simulator: Any, resolved: Sequence[Tuple[Any, List[Any]]],
+                         fluents: Sequence[Any], state: Any, rng: random.Random,
+                         visited: Set[frozenset], min_distinct_states: int,
+                         max_steps: int) -> Iterator[UPWalkStep]:
+    """Apply random actions until ``visited`` holds ``min_distinct_states`` states.
+
+    Stops earlier at ``max_steps`` transitions or at a dead end.
+    """
+    for _ in range(max_steps):
+        if len(visited) >= min_distinct_states:
+            return
+        step = _random_step(simulator, resolved, fluents, state, rng)
+        if step is None:
+            return
+        yield step
+        state = step.next_state
+        visited.add(_true_fluents(state, fluents))
+
+
 def _guided_walk(
     simulator: Any,
     problem: Any,
@@ -222,6 +247,7 @@ def _guided_walk(
     max_steps: int,
     preserve_solvability: bool,
     stop_at_goal: bool,
+    min_distinct_states: int = 0,
     max_planning_time: int,
     max_replanning_time: int,
     max_random_trials: int,
@@ -231,6 +257,7 @@ def _guided_walk(
     replan_cfg = planner_config(max_replanning_time)
 
     emitted = 0
+    visited = {_true_fluents(state, fluents)}
     plan = None
     while emitted < max_steps:
         if plan is None:
@@ -240,7 +267,10 @@ def _guided_walk(
                 "Walk truncated after %d of %d steps: the planner found no plan "
                 "from the current state within %ds.",
                 emitted, max_steps, max_planning_time)
-            break
+            yield from _walk_until_distinct(
+                simulator, resolved, fluents, state, rng, visited,
+                min_distinct_states, max_steps - emitted)
+            return
 
         restarted = False
         for action_instance in plan.actions:
@@ -259,6 +289,7 @@ def _guided_walk(
                     yield step
                     emitted += 1
                     state = step.next_state
+                    visited.add(_true_fluents(state, fluents))
                     plan = new_plan
                     restarted = True
                     break
@@ -273,12 +304,16 @@ def _guided_walk(
             yield UPWalkStep(state, action_instance, next_state)
             emitted += 1
             state = next_state
+            visited.add(_true_fluents(state, fluents))
 
         if restarted:
             continue
 
         if stop_at_goal:
             logger.debug("Goal reached; stopping the walk.")
+            yield from _walk_until_distinct(
+                simulator, resolved, fluents, state, rng, visited,
+                min_distinct_states, max_steps - emitted)
             return
         # Replanning from a goal state returns the empty plan forever.
         yield from _random_walk(simulator, resolved, fluents, state, rng,

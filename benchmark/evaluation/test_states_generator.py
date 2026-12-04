@@ -9,11 +9,15 @@ Follows the procedure described in the AMLGym paper (Stern et al.):
 
 Steps 1-3 are :func:`src.trace_generation.sources.walk_problem`; this module owns
 only the S_test-specific part: repeat until enough trajectories are collected,
-drop the short ones, deduplicate states, and write them in AMLGym's literal
-format, which is not the eval schema the trace-generation corpus uses.
+treat the short ones as its :class:`TestStatesRule` says, deduplicate states,
+and write them in AMLGym's literal format, which is not the eval schema the
+trace-generation corpus uses.
 
-The generated states are saved as a JSON file compatible with AMLGym's
-predictive_power / applicability / predicted_effects metric functions.
+The generated states are saved as ``test_states.json``, compatible with AMLGym's
+predictive_power / applicability / predicted_effects metric functions. The
+parameters that produced it and each problem's walk and state counts are
+written beside it as ``test_states_info.json``; a ``test_states.json`` without
+that file was generated before the rules existed, under ``plan_only``.
 
 Usage:
     from benchmark.evaluation.test_states_generator import generate_predictive_power_test_states
@@ -31,6 +35,8 @@ import math
 import os
 import logging
 import random
+from dataclasses import dataclass
+from enum import Enum
 from pathlib import Path
 from typing import Any, Dict, List, Sequence, Optional
 
@@ -40,6 +46,7 @@ from src.trace_generation.sources import (
     walk_problem,
 )
 from src.trace_generation.up_bridge import ground_fluents
+from src.utils.atomic_json import read_json_or_none, write_json_atomic
 
 logger = logging.getLogger(__name__)
 
@@ -60,6 +67,49 @@ _DEFAULT_MAX_PLANNING_TIME = 120       # seconds
 _DEFAULT_MAX_REPLANNING_TIME = 60      # seconds, for the post-random-action check
 _DEFAULT_MAX_RANDOM_TRIALS = 3         # re-samples when a random action blocks the goal
 
+TEST_STATES_FILENAME = "test_states.json"
+TEST_STATES_INFO_FILENAME = "test_states_info.json"
+
+
+class TestStatesRule(str, Enum):
+    """What happens to a walk that reaches the goal in under ``traj_len_min`` states.
+
+    ``PLAN_ONLY``: the walk is dropped and retried, and a problem whose dropped
+    walks repeat their length is abandoned, so a problem with a short plan
+    contributes no state.
+
+    ``MIN_DISTINCT``: the walk continues past the goal with random actions until
+    it has visited ``traj_len_min`` distinct states; every walk is kept.
+    """
+
+    __test__ = False  # not a pytest class, despite the name
+
+    PLAN_ONLY = "plan_only"
+    MIN_DISTINCT = "min_distinct"
+
+    @classmethod
+    def parse(cls, value: "Optional[str | TestStatesRule]") -> "TestStatesRule":
+        """The rule named by ``value``; ``None`` is the default rule."""
+        if value is None:
+            return DEFAULT_TEST_STATES_RULE
+        try:
+            return cls(value)
+        except ValueError:
+            names = ", ".join(rule.value for rule in cls)
+            raise ValueError(f"Unknown test_states_rule {value!r}. Available: {names}.") from None
+
+
+DEFAULT_TEST_STATES_RULE = TestStatesRule.MIN_DISTINCT
+
+
+@dataclass(frozen=True)
+class ProblemStates:
+    """One problem's deduplicated test states and the walks they came from."""
+
+    states: List[List[str]]
+    walks_attempted: int
+    walks_kept: int
+
 
 # ---------------------------------------------------------------------------
 # Internal helpers
@@ -74,11 +124,11 @@ def _trajectory_states(
     max_planning_time: int,
     max_replanning_time: int,
     max_random_trials: int,
+    min_distinct_states: int = 0,
 ) -> List[Any]:
     """Walk the problem once and return the states it visited, in order.
 
-    Returns an empty list when the walk yields no transition at all; such a
-    trajectory is below any sensible ``traj_len_min`` and the caller drops it.
+    Returns an empty list when the walk yields no transition at all.
     """
     steps = list(walk_problem(
         problem,
@@ -88,6 +138,7 @@ def _trajectory_states(
         max_steps=max(traj_len_max - 1, 0),
         preserve_solvability=True,
         stop_at_goal=True,
+        min_distinct_states=min_distinct_states,
         max_planning_time=max_planning_time,
         max_replanning_time=max_replanning_time,
         max_random_trials=max_random_trials,
@@ -126,8 +177,10 @@ def _collect_problem_states(
     traj_len_min: int,
     traj_len_max: int,
     max_planning_time: int,
-) -> List[List[str]]:
+    rule: TestStatesRule = DEFAULT_TEST_STATES_RULE,
+) -> ProblemStates:
     """Walk one problem repeatedly, returning its deduplicated visited states."""
+    extend = rule is TestStatesRule.MIN_DISTINCT
     ground_acts = ground_actions_of(Path(domain_str), Path(problem_path_str))
 
     collected_states: List[List[str]] = []
@@ -149,12 +202,13 @@ def _collect_problem_states(
                 problem, ground_acts, rng, p_rnd, traj_len_max,
                 max_planning_time, _DEFAULT_MAX_REPLANNING_TIME,
                 _DEFAULT_MAX_RANDOM_TRIALS,
+                min_distinct_states=traj_len_min if extend else 0,
             )
         except Exception as e:
-            logger.debug(f"Trajectory generation failed: {e}")
+            logger.warning(f"Trajectory generation failed: {e}")
             continue
 
-        if len(states) < traj_len_min:
+        if not extend and len(states) < traj_len_min:
             repeats = repeats + 1 if len(states) == last_rejected_length else 0
             last_rejected_length = len(states)
             if repeats >= _ABANDON_AFTER_REPEATS:
@@ -180,7 +234,48 @@ def _collect_problem_states(
                 seen_state_sets.add(key)
                 collected_states.append(literals)
 
-    return collected_states
+    return ProblemStates(collected_states, attempts, trajectories_generated)
+
+
+def _generation_info(
+    rule: TestStatesRule,
+    seed: int,
+    num_trajectories_per_problem: int,
+    p_rnd: float,
+    traj_len_min: int,
+    traj_len_max: int,
+    max_planning_time: int,
+    per_problem: Dict[str, ProblemStates],
+) -> Dict[str, Any]:
+    """The content of ``test_states_info.json``."""
+    return {
+        "rule": rule.value,
+        "seed": seed,
+        "num_trajectories_per_problem": num_trajectories_per_problem,
+        "p_rnd": p_rnd,
+        "traj_len_min": traj_len_min,
+        "traj_len_max": traj_len_max,
+        "max_planning_time": max_planning_time,
+        "problems": {
+            name: {
+                "states": len(result.states),
+                "walks_attempted": result.walks_attempted,
+                "walks_kept": result.walks_kept,
+            }
+            for name, result in per_problem.items()
+        },
+    }
+
+
+def load_test_states_info(test_states_path: Path) -> Optional[Dict[str, Any]]:
+    """The generation record beside a ``test_states.json``, or ``None`` when it has none."""
+    return read_json_or_none(Path(test_states_path).with_name(TEST_STATES_INFO_FILENAME))
+
+
+def recorded_rule(test_states_path: Path) -> TestStatesRule:
+    """The rule that produced a ``test_states.json``; one without a record is ``PLAN_ONLY``."""
+    info = load_test_states_info(test_states_path)
+    return TestStatesRule(info["rule"]) if info else TestStatesRule.PLAN_ONLY
 
 
 # ---------------------------------------------------------------------------
@@ -198,6 +293,7 @@ def generate_predictive_power_test_states(
     traj_len_max: int = _DEFAULT_TRAJ_LEN_MAX,
     max_planning_time: int = _DEFAULT_MAX_PLANNING_TIME,
     seed: int = 42,
+    rule: "Optional[str | TestStatesRule]" = None,
 ) -> Path:
     """
     Generate predictive power test states (S_test) for a set of test problems.
@@ -217,20 +313,32 @@ def generate_predictive_power_test_states(
             across its test problems. Ignored when
             ``num_trajectories_per_problem`` is given.
         p_rnd: Probability of executing a random action instead of the planned one.
-        traj_len_min: Minimum trajectory length (retries if shorter).
+        traj_len_min: Minimum trajectory length, in states. What a shorter
+            walk becomes is the ``rule``'s decision.
         traj_len_max: Maximum trajectory length.
         max_planning_time: Planner timeout in seconds.
         seed: Random seed for reproducibility.
+        rule: A :class:`TestStatesRule` or its value; ``None`` is
+            ``DEFAULT_TEST_STATES_RULE``. ``plan_only`` reproduces the files
+            written before the rules existed.
 
     Returns:
         Path to the generated test_states.json file.
     """
+    rule = TestStatesRule.parse(rule)
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
-    output_path = output_dir / "test_states.json"
+    output_path = output_dir / TEST_STATES_FILENAME
 
     # Skip if already generated
     if output_path.exists():
+        existing = recorded_rule(output_path)
+        if existing is not rule:
+            logger.warning(
+                "S_test at %s was generated under rule '%s', not the requested "
+                "'%s'; it is reused as it is. Delete it to regenerate.",
+                output_path, existing.value, rule.value,
+            )
         logger.info(f"S_test already exists at {output_path}, skipping generation.")
         return output_path
 
@@ -249,22 +357,32 @@ def generate_predictive_power_test_states(
 
     # Collect states per problem: {problem_filename: [state_literals_list, ...]}
     all_test_states: Dict[str, List[List[str]]] = {}
+    per_problem: Dict[str, ProblemStates] = {}
 
     for problem_path in test_problem_paths:
         problem_filename = Path(problem_path).name
         logger.info(f"Generating S_test for {problem_filename}...")
 
-        collected_states = _collect_problem_states(
+        result = _collect_problem_states(
             domain_str, str(problem_path), rng,
             num_trajectories_per_problem, p_rnd,
-            traj_len_min, traj_len_max, max_planning_time,
+            traj_len_min, traj_len_max, max_planning_time, rule=rule,
         )
 
-        all_test_states[problem_filename] = collected_states
-        logger.info(
-            f"  {problem_filename}: {len(collected_states)} unique states "
-            f"from up to {num_trajectories_per_problem} trajectories"
+        all_test_states[problem_filename] = result.states
+        per_problem[problem_filename] = result
+        log = logger.info if result.states else logger.warning
+        log(
+            f"  {problem_filename}: {len(result.states)} unique states "
+            f"from {result.walks_kept} of {result.walks_attempted} walks "
+            f"(rule {rule.value})"
         )
+
+    write_json_atomic(
+        output_dir / TEST_STATES_INFO_FILENAME,
+        _generation_info(rule, seed, num_trajectories_per_problem, p_rnd,
+                         traj_len_min, traj_len_max, max_planning_time, per_problem),
+    )
 
     # Written via a temp file and renamed: the cache guard above is a
     # check-then-write, and this dir is now shared by every training size of the
@@ -278,8 +396,11 @@ def generate_predictive_power_test_states(
     logger.info(f"S_test saved to {output_path} ({total_states} total states)")
     print(
         f"  [S_TEST] Generated {total_states} unique test states "
-        f"from {len(test_problem_paths)} problems → {output_path.name}"
+        f"from {len(test_problem_paths)} problems (rule {rule.value}) → {output_path.name}"
     )
+    empty = [name for name, states in all_test_states.items() if not states]
+    if empty:
+        print(f"  [S_TEST] WARNING: no test states for {', '.join(empty)}")
 
     return output_path
 

@@ -73,6 +73,7 @@ class FoldPlan:
     normalize: bool
     force_normalize: bool
     gt_setup: GtSetup = GtSetup.INIT
+    test_states_rule: Optional[str] = None
 
     @classmethod
     def from_shared(cls, shared: Dict[str, Any]) -> "FoldPlan":
@@ -86,6 +87,7 @@ class FoldPlan:
             normalize=bool(shared.get("normalize", _runner_default("normalize"))),
             force_normalize=bool(shared.get("force_normalize", _runner_default("force_normalize"))),
             gt_setup=GtSetup.parse(shared.get("gt_setup")),
+            test_states_rule=shared.get("test_states_rule"),
         )
 
 
@@ -188,7 +190,8 @@ def freeze_cell(
 
 
 def write_test_states(
-    shared_dir: Path, domain_ref: Path, test_problems: Sequence[Path], fold: int
+    shared_dir: Path, domain_ref: Path, test_problems: Sequence[Path], fold: int,
+    rule: Optional[str] = None,
 ) -> Path:
     """Build one fold's S_test under ``shared_dir``, planning from inside it.
 
@@ -205,6 +208,7 @@ def write_test_states(
             test_problem_paths=problems,
             output_dir=shared_dir / TEST_STATES_DIRNAME,
             seed=42 + fold,
+            rule=rule,
         )
 
 
@@ -272,7 +276,8 @@ def freeze_domain(
                 written += 1
             if test_states:
                 write_test_states(
-                    fold_shared_dir(testing_dir, fold, gt_rate), domain_ref, test_problems, fold
+                    fold_shared_dir(testing_dir, fold, gt_rate), domain_ref, test_problems, fold,
+                    rule=plan.test_states_rule,
                 )
     return written, skipped
 

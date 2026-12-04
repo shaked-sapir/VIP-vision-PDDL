@@ -28,6 +28,14 @@ results_dashboard:
   # Applies when plots are (re)generated, i.e. with --regen-plots.
   error_band: std
 
+  # A fold whose test problems produced no test state has undefined predictive
+  # metrics for every arm (pred_undefined_reason: no_test_states). In the
+  # learning curves and the tables built from them such a fold is:
+  #   zero    — a fold value of 0, like any other undefined row (historical default)
+  #   exclude — left out of the fold values, so the mean is over the scored folds
+  # Either way each curve is captioned with the number of such folds.
+  no_test_states_folds: zero
+
   # Metrics to show (key must match the "<key>_trend.png" plot names;
   # label is what appears in the metric nav / table headers).
   metrics:

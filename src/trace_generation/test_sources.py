@@ -459,3 +459,47 @@ def test_a_walk_survives_being_emitted_and_read_back_as_a_trajectory(tmp_path):
                                      BLOCKS_DOMAIN).steps())
 
     assert replayed == walked
+
+
+# ── continuing past the goal to a minimum of distinct states ─────────────
+
+def _guided_steps(problem_file: Path, **kwargs):
+    """A planner-only walk that stops at the goal, and its count of distinct states."""
+    problem = sources.parse_problem(BLOCKS_DOMAIN, problem_file)
+    ground = sources.ground_actions_of(BLOCKS_DOMAIN, problem_file)
+    fluents = sources.ground_fluents(problem)
+    steps = list(sources.walk_problem(problem, ground, rng=random.Random(3), p_rnd=0.0,
+                                      stop_at_goal=True, **kwargs))
+    states = [step.prev_state for step in steps[:1]] + [step.next_state for step in steps]
+    return steps, len({sources._true_fluents(state, fluents) for state in states})
+
+
+def test_a_one_step_plan_stops_at_the_goal_without_a_minimum():
+    steps, distinct = _guided_steps(PROBLEM1, max_steps=29)
+    assert (len(steps), distinct) == (1, 2)
+
+
+def test_a_one_step_plan_continues_to_the_minimum_of_distinct_states():
+    steps, distinct = _guided_steps(PROBLEM1, max_steps=29, min_distinct_states=5)
+    assert distinct == 5
+    assert steps[0].action.action.name == "pick_up"
+    for before, after in zip(steps, steps[1:]):
+        assert before.next_state is after.prev_state
+
+
+def test_the_minimum_never_extends_a_walk_that_is_long_enough():
+    plain, _ = _guided_steps(PROBLEM10, max_steps=29)
+    extended, _ = _guided_steps(PROBLEM10, max_steps=29, min_distinct_states=5)
+    assert [str(s.action) for s in extended] == [str(s.action) for s in plain]
+
+
+def test_the_step_cap_bounds_the_continuation():
+    steps, _ = _guided_steps(PROBLEM1, max_steps=2, min_distinct_states=5)
+    assert len(steps) == 2
+
+
+def test_a_problem_that_starts_at_its_goal_still_walks(tmp_path: Path):
+    solved = tmp_path / "solved.pddl"
+    solved.write_text(PROBLEM1.read_text().replace("(holding a)", "(ontable a)"))
+    assert _guided_steps(solved, max_steps=29)[0] == []
+    assert _guided_steps(solved, max_steps=29, min_distinct_states=5)[1] == 5
