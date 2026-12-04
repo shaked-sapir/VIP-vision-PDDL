@@ -276,3 +276,13 @@ of gripper follows as depot ends. A task is 2 h. Estimated end of the 70%
 arrays: about 03:30 on 2026-12-05 if the queue gives the slots when they free.
 The first task's log is checked for the tensor shape and the memory peak; if
 gripper does not fit in 48 GB the fallback is 60%, not a smaller batch.
+
+00:53 on 2026-12-05, first check of the 70% runs: the queue released the
+slots later than planned (depot tasks started 00:33 to 00:40, gripper fold 0
+at 00:40; gripper folds 1 to 4 wait on the per-user GPU limit). Encoder
+feature map 14x18 in all six tasks, which is a 420x560 input (stride 32). Row
+label `ROSAME-I_26__res=420__ep=5000__mode=fixed`, `resize: 420` recorded.
+First cells (3 training trajectories): depot 2,021 to 2,338 epochs, gripper
+2,734, all stopped by the clock; memory so far 6.9 to 8.7 GB (depot) and
+10.0 GB (gripper). Revised estimate for the end of the 70% arrays: about
+05:00.
