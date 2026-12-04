@@ -193,3 +193,8 @@ one array of 5 fold tasks per domain, each with its own out root
 
 GPU choice from the peaks logged by the earlier native-size runs of the 26
 arms: blocksworld 21 GB, hanoi 14 GB, depot 34 to 54 GB, gripper 52 to 65 GB.
+
+First pixel task started at about 18:55 (blocksworld fold 0, `ise-6000-04`);
+the other 24 tasks wait on queue priority. First cell checked:
+`ROSAME-I_26__res=native__ep=5000__mode=fixed`, 4,104 epochs, stopped by the
+600 s clock, predictive metrics present.
