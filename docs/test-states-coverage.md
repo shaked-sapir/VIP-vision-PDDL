@@ -1,0 +1,152 @@
+# Predictive test states per test problem
+
+Written 2026-12-04. Follows open point 2 of
+`docs/image-experiments-gripper-carry-analysis.md`.
+
+## What happened
+
+The predictive metrics of a fold are computed on its test states (S_test,
+`benchmark/evaluation/test_states_generator.py`): for each test problem the
+generator walks a plan with 20% random actions, stops at the goal, and collects
+the visited states. Until this change it applied one rule to a walk shorter
+than 5 states (`traj_len_min`): drop it and retry, and abandon the problem once
+two consecutive dropped walks repeat the previous one's length.
+
+Reproduced on three problems of the small image corpora (per-walk state counts,
+in order, until the problem was abandoned):
+
+| problem | walks | states kept |
+|---|---|---|
+| npuzzle fold 1, `problem4` | 4, 2, 2, 4, 2, 2, 2 | 0 |
+| npuzzle fold 1, `problem0` | 3, 3, 3 | 0 |
+| blocksworld fold 0, `problem1` | 2, 4, 2, 2, 4, 2, 4, 2, 2, 2 | 0 |
+| hanoi fold 0, `problem1` | 0, 0, 0 | 0 |
+| hanoi fold 0, `problem0` | 5, 3, 3, 3 | 3 |
+
+- The plans are one to three actions long, so a walk has two to four states,
+  and every one of them is dropped. Both test problems of npuzzle fold 1 are of
+  this kind, which is why that fold has no test state at all.
+- Hanoi `problem1` starts in a state that already satisfies its goal. The plan
+  is empty, the walk has no transition, and not even the initial state is kept.
+- A problem is also abandoned after it has contributed: hanoi `problem0` gets
+  one 5-state walk (3 distinct states) and is then dropped on three short ones,
+  with 49 of its 50 walks unused.
+
+In `predictive_metrics.py` a fold without test states builds no simulator, so
+every arm was recorded `pred_undefined_reason: no_simulator`, the same reason
+as a learned domain that does not parse, and the dashboard scores an undefined
+row 0.
+
+## What changed
+
+- **Generator rule** (`TestStatesRule`, `shared.test_states_rule` in a run
+  config, `--test-states-rule` on `experiment_runner`):
+  - `plan_only`: the previous behaviour, unchanged, and the code default. A
+    config or launcher that names no rule gets it.
+  - `min_distinct`: a walk that reaches its goal (or finds no plan) continues
+    with random state-changing actions until it has visited `traj_len_min` = 5
+    distinct states, capped at `traj_len_max`. Every walk is kept. A walk that
+    is long enough is not extended. A problem is abandoned only after three
+    consecutive walks in which the planner found no plan; the states those
+    walks visited are kept.
+- **Record**: `test_states.json` keeps AMLGym's literal format. Beside it
+  `test_states_info.json` holds the rule, the seed, the walk parameters and,
+  per problem, states, walks attempted and walks kept. A `test_states.json`
+  without that file predates the rules and is `plan_only`.
+- **Existing files are never regenerated, and rules are never mixed.** A fold
+  whose `test_states.json` was generated under another rule than the requested
+  one raises. The rule is recorded in `run_params.json` (a file without it
+  reads as `plan_only`), so resuming an experiment under another rule aborts.
+- **Configs that change behaviour**: `run_config.yaml`,
+  `run_config_small_image.yaml`, `run_config_small_image_n9.yaml` and
+  `run_config_large_image.yaml` name `min_distinct`, so a new experiment
+  launched from them gets the new rule (resuming an existing experiment from
+  them aborts on the mismatch). `run_config_large.yaml`,
+  `run_config_large_pilot.yaml` and `run_config_small_grid.yaml` name
+  `plan_only`, which is also what they got before. Every other config names no
+  rule and is unchanged. The key is forwarded by `benchmark_runner` (the
+  `scripts/cluster_large/` and `scripts/cluster_image/` launchers) and by
+  `scripts/cluster/make_manifest.py`.
+- **Reason**: a fold in which no test problem has a state is now
+  `pred_undefined_reason: no_test_states`. `no_simulator` is left for the case
+  where states exist and no simulator could be built.
+- **Dashboard**: `no_test_states_folds: zero | exclude` in
+  `dashboard_config.yaml`. The builder's default when the key is absent is
+  `zero`; the checked-in configs set `exclude` (decided 2026-12-04). Under either
+  value a predictive learning curve that holds such folds is captioned with
+  their count. `exclude` is decided per row: only a row that is itself
+  undefined for want of test states is left out. Rows written before the new reason are recognised by
+  `no_simulator` beside an empty `test_states.json`.
+
+## States per test problem, before and after
+
+The five small image corpora (`TO=600__image-small__fs=shared`), 5 folds, 2
+test problems per fold, 50 walks per problem, seed `42 + fold`. Each cell is
+the two test problems' counts of distinct states. Generated on 2026-12-04 into
+a scratch folder from the corpora's problem files and each fold's
+`domain_reference.pddl`; nothing in the result trees was touched.
+
+Before (`plan_only`; regenerated, and equal to the stored files in all 25
+folds):
+
+| domain | fold 0 | fold 1 | fold 2 | fold 3 | fold 4 |
+|---|---|---|---|---|---|
+| blocksworld | 0 + 19 | 25 + 0 | 19 + 0 | 6 + 27 | 0 + 20 |
+| hanoi | 3 + 0 | 3 + 7 | 0 + 15 | 15 + 0 | 13 + 0 |
+| npuzzle | 6 + 0 | 0 + 0 | 0 + 4 | 6 + 0 | 0 + 5 |
+| depot | 47 + 61 | 75 + 61 | 49 + 73 | 57 + 58 | 79 + 58 |
+| gripper | 186 + 164 | 99 + 185 | 123 + 75 | 76 + 72 | 73 + 143 |
+
+After (`min_distinct`):
+
+| domain | fold 0 | fold 1 | fold 2 | fold 3 | fold 4 |
+|---|---|---|---|---|---|
+| blocksworld | 35 + 12 | 25 + 36 | 19 + 8 | 9 + 32 | 9 + 15 |
+| hanoi | 9 + 13 | 12 + 9 | 8 + 16 | 15 + 11 | 13 + 10 |
+| npuzzle | 17 + 14 | 22 + 15 | 14 + 17 | 15 + 24 | 14 + 15 |
+| depot | 47 + 61 | 75 + 61 | 49 + 73 | 57 + 58 | 79 + 58 |
+| gripper | 186 + 164 | 99 + 185 | 123 + 75 | 76 + 72 | 73 + 143 |
+
+- Every test problem now has states: the smallest count is 8 (it was 0 for 14
+  of the 30 problem slots of blocksworld, hanoi and npuzzle).
+- Depot and gripper are identical under both rules, state for state in count:
+  none of their walks is short, so nothing is extended and the random stream
+  is the same.
+- A problem that already had states can move in either direction (blocksworld
+  fold 0 `problem10`: 19 to 12). Its own walks are not extended; the random
+  stream it receives differs because the problem before it consumed a
+  different amount, and under `plan_only` its dropped walks were retried.
+- Generation time over the five folds: blocksworld 122 s to 167 s, hanoi 94 s
+  to 210 s, npuzzle 19 s to 184 s, depot and gripper unchanged (about 280 s).
+
+## What this does not do
+
+- The existing results are not re-scored. To score the small image experiments
+  on the new states, each fold's `predictive_power_test_states/` has to be
+  regenerated and every row's predictive fields recomputed;
+  `repair_predictive_metrics.py` only scores rows that were never scored, so it
+  does not cover this as it is.
+- The states past the goal come from random actions, not from a plan with 20%
+  noise. The states added on the three short-plan domains are of
+  that kind; their share of each fold was not measured.
+- A problem whose initial state has no applicable state-changing action still
+  yields nothing.
+
+## Dashboard: the two policies on the stored npuzzle cell
+
+`pred_app_precision`, 3 training trajectories, folds 0 to 4:
+
+| arm | `zero` | `exclude` |
+|---|---|---|
+| ROSAME_24 | 1.0, 0, 1.0, 1.0, 1.0 (mean 0.80) | 1.0, 1.0, 1.0, 1.0 (mean 1.00) |
+| PISAM | 0.12, 0, 0.02, 0.14, 0.01 | 0.12, 0.02, 0.14, 0.01 |
+
+Recommendation: `exclude`. The fold's 0 is the same for every arm and measures
+the test set, not a model; it lowers each arm's mean by a fifth of its own
+level and widens every band. A row that is undefined because of the model
+(`no_applicable_operator`, `no_simulator` with states present) stays 0 under
+both values. Decided 2026-12-04: the checked-in dashboard configs set
+`exclude`. On the next rebuild the npuzzle predictive panels of the small image
+experiments change (fold 1 leaves every arm's mean). In the five
+`TO=600__image-small__fs=shared` experiments no other fold is without test
+states; the other image variants and the simulated cells were not checked.

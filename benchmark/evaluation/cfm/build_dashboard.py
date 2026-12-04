@@ -62,11 +62,20 @@ from benchmark.evaluation.cfm.cfm_quality_analysis import (
     _apply_axis_scaling,
     _BOUNDED_METRICS,
 )
+from benchmark.backfill_common import find_test_states
+from benchmark.evaluation.predictive_metrics import NO_SIMULATOR, NO_TEST_STATES
 from benchmark.experiment_running_helpers.fold_corruption import read_fold_corruption
+from src.utils.atomic_json import read_json_or_none
 
 # Error band drawn around the mean in trend plots (see compute_padded_trend_band).
 # Overridden by the ``error_band`` key in dashboard_config.yaml.
 DEFAULT_ERROR_BAND = "std"
+
+# What a fold without any test state does to the predictive series: scored 0
+# like every other undefined row, or left out of the fold values. Overridden by
+# the ``no_test_states_folds`` key in dashboard_config.yaml.
+NO_TEST_STATES_POLICIES = ("zero", "exclude")
+DEFAULT_NO_TEST_STATES_POLICY = "zero"
 
 
 def instance_counts(instance_dirs: List[Path]) -> List[int]:
@@ -224,15 +233,54 @@ def _undefined_as_zero(row: dict, metric_keys: List[str]) -> Dict[str, float]:
     }
 
 
-def _baseline_rows(instance_dir: Path, metric_keys: List[str]) -> Dict[str, Dict[str, float]]:
-    """Per baseline algorithm: its metric values from fold_result.json."""
+def _fold_rows(instance_dir: Path) -> List[dict]:
+    """The rows of an instance's fold_result.json; empty when absent or unreadable."""
     marker = instance_dir / "fold_result.json"
     if not marker.exists():
-        return {}
+        return []
     try:
-        rows = json.loads(marker.read_text())
+        return json.loads(marker.read_text())
     except json.JSONDecodeError:
-        return {}
+        return []
+
+
+def _test_states_file_is_empty(instance_dir: Path) -> bool:
+    """True when the instance's fold has a test_states.json holding no state."""
+    path = find_test_states(instance_dir)
+    states = read_json_or_none(path) if path is not None else None
+    return isinstance(states, dict) and not any(states.values())
+
+
+def row_lacks_test_states(row: dict, states_file_empty: bool) -> bool:
+    """True when this row's predictive metrics are undefined for want of test states.
+
+    Either the row says so (``no_test_states``), or it recorded ``no_simulator``
+    while the fold's test_states.json is empty, which is how a row written
+    before the ``no_test_states`` reason reports the same fold.
+    """
+    reason = row.get("pred_undefined_reason")
+    return reason == NO_TEST_STATES or (reason == NO_SIMULATOR and states_file_empty)
+
+
+def instance_lacks_test_states(instance_dir: Path) -> bool:
+    """True when any row of the instance is undefined for want of test states."""
+    rows = _fold_rows(instance_dir)
+    if not any(row.get("pred_undefined_reason") in (NO_TEST_STATES, NO_SIMULATOR) for row in rows):
+        return False
+    empty = _test_states_file_is_empty(instance_dir)
+    return any(row_lacks_test_states(row, empty) for row in rows)
+
+
+def _baseline_rows(instance_dir: Path, metric_keys: List[str],
+                   exclude_no_test_states: bool = False) -> Dict[str, Dict[str, float]]:
+    """Per baseline algorithm: its metric values from fold_result.json.
+
+    An undefined predictive metric is scored 0. With ``exclude_no_test_states``
+    a row that is undefined for want of test states is the exception: its
+    predictive metrics are left out. The decision is per row.
+    """
+    rows = _fold_rows(instance_dir)
+    states_file_empty = exclude_no_test_states and _test_states_file_is_empty(instance_dir)
     out: Dict[str, Dict[str, float]] = {}
     for row in rows:
         alg = row.get("algorithm")
@@ -244,21 +292,29 @@ def _baseline_rows(instance_dir: Path, metric_keys: List[str]) -> Dict[str, Dict
             # found no CFM, which would mix failures into the series.
             continue
         vals = {k: row[k] for k in metric_keys if _finite(row.get(k))}
-        vals.update(_undefined_as_zero(row, metric_keys))
+        if not (exclude_no_test_states and row_lacks_test_states(row, states_file_empty)):
+            vals.update(_undefined_as_zero(row, metric_keys))
         if vals:
             out[alg] = vals
     return out
 
 
-def cell_learning_curves(testing_dir: Path, metric_keys: List[str]) -> Dict:
+def cell_learning_curves(testing_dir: Path, metric_keys: List[str],
+                         no_test_states_policy: str = DEFAULT_NO_TEST_STATES_POLICY) -> Dict:
     """Assemble per-algorithm learning-curve data for one experiment cell.
 
     Returns ``{"ntrajs": [...], "algs": {alg: {metric: {ntraj: [fold values]}}}}``
     where fold values are the raw per-fold metric values at that trajectory
     count (aggregation — mean/band — happens client-side in the dashboard).
+
+    When some instance's fold has no test states the result also carries
+    ``"no_test_states": {"policy": ..., "folds": {ntraj: count}}``. Under
+    ``"zero"`` the rows undefined for want of test states are fold values of 0;
+    under ``"exclude"`` those rows, and only those, are left out.
     """
     series: Dict[str, Dict[str, Dict[int, List[float]]]] = {}
     ntrajs: set = set()
+    stateless: Dict[int, int] = {}
 
     def _add(alg: str, ntraj: int, vals: Dict[str, float]) -> None:
         for key, v in vals.items():
@@ -272,15 +328,34 @@ def cell_learning_curves(testing_dir: Path, metric_keys: List[str]) -> Dict:
         ntrajs.add(ntraj)
         for alg, vals in _cfm_last_and_best(inst, metric_keys).items():
             _add(alg, ntraj, vals)
-        for alg, vals in _baseline_rows(inst, metric_keys).items():
+        if instance_lacks_test_states(inst):
+            stateless[ntraj] = stateless.get(ntraj, 0) + 1
+        exclude = no_test_states_policy == "exclude"
+        for alg, vals in _baseline_rows(inst, metric_keys, exclude_no_test_states=exclude).items():
             _add(alg, ntraj, vals)
 
-    return {
+    curves = {
         "ntrajs": sorted(ntrajs),
         "algs": {alg: {k: {str(t): v for t, v in per.items()}
                        for k, per in metrics.items()}
                  for alg, metrics in series.items()},
     }
+    if stateless:
+        curves["no_test_states"] = {
+            "policy": no_test_states_policy,
+            "folds": {str(t): n for t, n in sorted(stateless.items())},
+        }
+    return curves
+
+
+def no_test_states_policy(cfg: dict) -> str:
+    """The config's ``no_test_states_folds`` policy; raises on an unknown value."""
+    policy = cfg.get("no_test_states_folds", DEFAULT_NO_TEST_STATES_POLICY)
+    if policy not in NO_TEST_STATES_POLICIES:
+        raise ValueError(
+            f"dashboard_config.yaml: unknown no_test_states_folds '{policy}'. "
+            f"Available: {', '.join(NO_TEST_STATES_POLICIES)}")
+    return policy
 
 
 def metric_stats(instance_dirs: List[Path], key: str) -> Optional[Dict[str, float]]:
@@ -584,7 +659,8 @@ def build_sim_data(cfg: dict, root: Path, out_dir: Path, metrics: List[dict],
                 "masked": fl.get("masked"), "flipped": fl.get("flipped"),
                 "n": instance_counts(instance_dirs),
                 "n_anch": anchored_instance_counts(instance_dirs),
-                "curves": cell_learning_curves(cell / "testing", [mk["key"] for mk in metrics]),
+                "curves": cell_learning_curves(cell / "testing", [mk["key"] for mk in metrics],
+                                               no_test_states_policy(cfg)),
             }
 
     return {
@@ -676,9 +752,36 @@ def regenerate_image_thumbs(exp: Path, metrics: List[dict],
         _plot_trend_thumb(sol, center, lower, upper, key, out_dir / f"{key}_trend.png", None)  # own x
 
 
+DEFAULT_IMAGE_VARIANT = "default"
+
+
+def image_variants(cfg: dict, data_size: str) -> List[dict]:
+    """The image variants of one data size, in display order.
+
+    ``image.<size>.variants`` lists them, or ``variants_file`` names a YAML file
+    holding that list: ``key``, ``label``, ``experiment_dir`` and optional
+    ``display_names`` / ``include_algorithms`` / ``exclude_algorithms``. A bare
+    ``experiment_dir`` is one more variant keyed ``default``, listed last when
+    other variants exist and labelled by ``experiment_dir_label``.
+    """
+    block = mode_block(cfg, "image", data_size)
+    listed = [dict(variant) for variant in block.get("variants") or []]
+    variants_file = block.get("variants_file")
+    if variants_file and (_PROJECT_ROOT / variants_file).exists():
+        listed.extend(yaml.safe_load((_PROJECT_ROOT / variants_file).read_text()) or [])
+    bare = block.get("experiment_dir") or {}
+    if bare or not listed:
+        listed.append({"key": DEFAULT_IMAGE_VARIANT, "experiment_dir": bare,
+                       "label": block.get("experiment_dir_label", "" if not listed else "original run")})
+    return listed
+
+
 def build_image_data(cfg: dict, root: Path, out_dir: Path, metrics: List[dict],
-                     regen: bool, embed: bool, data_size: str = "small") -> dict:
-    dirs = mode_block(cfg, "image", data_size).get("experiment_dir", {})
+                     regen: bool, embed: bool, data_size: str = "small",
+                     experiment_dirs: Optional[Dict[str, str]] = None) -> dict:
+    """One image variant's payload; ``experiment_dirs`` overrides the size's bare ``experiment_dir``."""
+    dirs = (experiment_dirs if experiment_dirs is not None
+            else mode_block(cfg, "image", data_size).get("experiment_dir", {}))
     out: Dict[str, dict] = {}
     for domain in cfg["domains"]:
         rel = dirs.get(domain)
@@ -698,7 +801,8 @@ def build_image_data(cfg: dict, root: Path, out_dir: Path, metrics: List[dict],
                 for mk in metrics if (cfmq / f'{mk["key"]}_trend.png').exists()}
         corruption = image_corruption_summary(instance_dirs)
         out[domain] = {"stats": stats, "pngs": pngs, "n": instance_counts(instance_dirs),
-                       "curves": cell_learning_curves(testing, [mk["key"] for mk in metrics]),
+                       "curves": cell_learning_curves(testing, [mk["key"] for mk in metrics],
+                                                      no_test_states_policy(cfg)),
                        "corruption": corruption}
         measured = f"{corruption['n_instances']}/{len(instance_dirs)} folds measured" if corruption \
             else "no realised rates recorded (run backfill_realised_corruption)"
@@ -717,6 +821,7 @@ def build(config_path: Path, regen: bool, refresh: bool,
             f"dashboard_config.yaml: unknown error_band '{band}'. "
             f"Available: {', '.join(ERROR_BANDS)}")
     print(f"Error band: {band}")
+    print(f"Folds without test states: {no_test_states_policy(cfg)}")
     root = (_PROJECT_ROOT / cfg["results_root"]).resolve()
     out_html = (_PROJECT_ROOT / cfg["output_html"]).resolve()
     out_dir = out_html.parent
@@ -733,9 +838,12 @@ def build(config_path: Path, regen: bool, refresh: bool,
         print(f"Assembling simulation data ({size})...")
         sim[size] = build_sim_data(
             cfg, root, out_dir, metrics, regen, refresh, embed, data_size=size)
-        print(f"Assembling image data ({size})...")
-        img[size] = build_image_data(
-            cfg, root, out_dir, metrics, regen, embed, data_size=size)
+        img[size] = {}
+        for variant in image_variants(cfg, size):
+            print(f"Assembling image data ({size}, {variant['key']})...")
+            img[size][variant["key"]] = build_image_data(
+                cfg, root, out_dir, metrics, regen, embed, data_size=size,
+                experiment_dirs=variant.get("experiment_dir") or {})
 
     # Baseline registry → {algorithm: [modes]}. Unlisted baselines default to
     # both modes (they still only render where they actually have data).
@@ -745,10 +853,18 @@ def build(config_path: Path, regen: bool, refresh: bool,
     # built from this rather than from `alg_modes` alone: the two data sizes ran
     # different arm sets, so a mode-only filter would list CDPS under a sweep
     # that never ran it.
-    alg_present = {
-        f"{mode}:{size}": sorted(_algorithms_in(payload_part))
-        for mode, per_size in (("simulation", sim), ("image", img))
-        for size, payload_part in per_size.items()
+    alg_present = {f"simulation:{size}": sorted(_algorithms_in(part)) for size, part in sim.items()}
+    for size, per_variant in img.items():
+        alg_present[f"image:{size}"] = sorted(set().union(*[_algorithms_in(p) for p in per_variant.values()] or [set()]))
+        for key, part in per_variant.items():
+            alg_present[f"image:{size}:{key}"] = sorted(_algorithms_in(part))
+    image_variant_meta = {
+        size: [{"key": v["key"], "label": v.get("label") or "",
+                "display_names": {str(k): str(n) for k, n in (v.get("display_names") or {}).items()},
+                "include": [str(a) for a in v.get("include_algorithms") or []],
+                "exclude": [str(a) for a in v.get("exclude_algorithms") or []]}
+               for v in image_variants(cfg, size)]
+        for size in DATA_SIZES
     }
     # A variant label the config does not list (a new ``__k=v`` suffix) takes
     # its arm's modes instead of defaulting to both tabs.
@@ -773,6 +889,7 @@ def build(config_path: Path, regen: bool, refresh: bool,
         "selectors": selectors,
         "exclude_algs": exclude_algs,
         "display_names": display_names,
+        "image_variants": image_variant_meta,
     }
     out_html.write_text(_HTML.replace("__DATA__", json.dumps(payload)))
     size_mb = out_html.stat().st_size / 1e6
@@ -894,6 +1011,10 @@ _HTML = r"""<!DOCTYPE html>
     <span id="modelabel"></span>
   </div>
   <div class="selgroups">
+    <div class="selgroup" id="ivgroup" style="display:none;">
+      <div class="sellab">Image variant</div>
+      <select id="ivbtns" style="background:#1f232b;border:1px solid #333842;color:#dce6ff;border-radius:8px;padding:7px 9px;font-size:13px;font-family:inherit;"></select>
+    </div>
     <div class="selgroup">
       <div class="sellab">Mode</div>
       <div class="selbtns">
@@ -917,7 +1038,10 @@ const DATA=__DATA__;
 const DOMAINS=DATA.domains, METRICS=DATA.metrics;
 // Both data sizes are in the payload; these read whichever is selected.
 function simData(){return (DATA.sim||{})[S.ds]||{};}
-function imgData(){return (DATA.image||{})[S.ds]||{};}
+const IVARIANTS=DATA.image_variants||{};
+function ivList(){return IVARIANTS[S.ds]||[];}
+function ivCur(){const l=ivList();return l.find(v=>v.key===S.iv)||l[0]||{key:"default",display_names:{},include:[],exclude:[]};}
+function imgData(){return ((DATA.image||{})[S.ds]||{})[ivCur().key]||{};}
 function masksOf(){return simData().masks||[];}
 function noisesOf(){return simData().noises||[];}
 const CDPS=DATA.cdps_series, ORACLE=DATA.oracle_series, ANCHORED=DATA.anchored_series;
@@ -928,15 +1052,19 @@ function excluded(a){return (EXCLUDE.all||[]).indexOf(a)>=0||(EXCLUDE[S.ds]||[])
 function etMode(){return S.et==="sim"?"simulation":"image";}
 const ALG_PRESENT=DATA.alg_present||{};
 function algAllowed(a){
+  const img=S.et!=="sim";
+  const present=ALG_PRESENT[etMode()+":"+S.ds+(img?":"+ivCur().key:"")];
+  const here=!present||!present.length||present.indexOf(a)>=0;
+  if(img&&(ivCur().exclude||[]).indexOf(a)>=0)return false;
+  if(img&&(ivCur().include||[]).indexOf(a)>=0)return here;
   if(excluded(a))return false;
   const m=ALG_MODES[a]; if(m&&m.indexOf(etMode())<0)return false;
   // The two data sizes ran different arm sets, so a mode-only filter would
   // list arms that never ran in the selected pair.
-  const present=ALG_PRESENT[etMode()+":"+S.ds];
-  return !present||!present.length||present.indexOf(a)>=0;
+  return here;
 }
 const SEL=DATA.selectors||{};
-const S={et:(((SEL.default||{}).mode==="image")?"img":"sim"),ds:((SEL.default||{}).data_size||"small"),metric:METRICS[0].key,stat:"last",tab:"all",ltab:"all",cmp:false,band:DATA.error_band||"ci95",off:{},base:null};
+const S={et:(((SEL.default||{}).mode==="image")?"img":"sim"),ds:((SEL.default||{}).data_size||"small"),iv:(SEL.default||{}).image_variant||null,metric:METRICS[0].key,stat:"last",tab:"all",ltab:"all",cmp:((SEL.default||{}).view==="baselines"),band:DATA.error_band||"ci95",off:{},base:null};
 const $=id=>document.getElementById(id);
 const meta=k=>METRICS.find(m=>m.key===k)||{};
 const CONFIGS=[]; for(const m of masksOf())for(const n of noisesOf())CONFIGS.push([m,n]);
@@ -987,7 +1115,7 @@ function algStyle(a){if(a===CDPS)return{c:"#4b8fe2",dash:null};if(a===ORACLE)ret
  const named=namedColor(a);
  if(named)return{c:named,dash:dash};
  return{c:PAL[Math.max(0,BASES.indexOf(a))%PAL.length],dash:dash};}
-function algLabel(a){return a===ORACLE?"oracle":a===ANCHORED?"CDPS (anchored)":(DISPLAY[a]||a);}
+function algLabel(a){const v=S.et!=="sim"?(ivCur().display_names||{})[a]:null;return a===ORACLE?"oracle":a===ANCHORED?"CDPS (anchored)":(v||DISPLAY[a]||a);}
 function enabledAlgs(){return [CDPS,ORACLE,...(S.cmp?BASES:[])].filter(a=>!S.off[a]);}
 
 function curveSVG(cv){
@@ -1035,7 +1163,15 @@ function curveSVG(cv){
   for(const p of pts)s+=`<circle cx="${X(p.t)}" cy="${Y(p.q[0])}" r="2.2" fill="${st.c}"/>`;
   s+=`</g>`;
  });
- return s+"</svg>";}
+ return s+"</svg>"+noStatesCap(cv,mk);}
+// A fold whose test problems produced no test state has undefined predictive
+// metrics for every arm; the caption says how many such folds a curve holds
+// and whether they are in it as 0 or left out (no_test_states_folds).
+function noStatesCap(cv,mk){
+ const ns=cv.no_test_states;
+ if(!ns||!mk.startsWith("pred_"))return "";
+ const n=Math.max(...Object.values(ns.folds));
+ return `<div class="ncap" style="color:#d9a441;">${n} fold${n>1?"s":""} without test states: ${ns.policy==="exclude"?"left out of the mean":"scored 0"}</div>`;}
 
 function hlAlg(a,on){
  document.querySelectorAll("svg g.trend").forEach(g=>{
@@ -1341,6 +1477,9 @@ function render(){
   $("metricnav").innerHTML=METRICS.map(m=>`<button class="${m.key===S.metric?'on':''}" onclick="setMetric('${m.key}')">${m.label}</button>`).join("");
   document.querySelectorAll(".et[data-et]").forEach(b=>b.classList.toggle("on",b.dataset.et===S.et));
   document.querySelectorAll(".ds[data-ds]").forEach(b=>b.classList.toggle("on",b.dataset.ds===S.ds));
+  const ivs=ivList(), ivg=$("ivgroup");
+  ivg.style.display=(S.et!=="sim"&&ivs.length>1)?"flex":"none";
+  $("ivbtns").innerHTML=ivs.map(v=>`<option value="${v.key}" ${v.key===ivCur().key?"selected":""}>${v.label||v.key}</option>`).join("");
   ctrlBar();
   const simEmpty=(S.et==="sim" && !Object.keys(simData().cells||{}).length);
   if(simEmpty){$("view").innerHTML=`<div class="card"><h4>Simulation · ${S.ds==="small"?"Small":"Large"} data</h4><div class="note">No experiments configured for this combination. Add prefixes under <code>simulation.${S.ds}.prefix</code> in dashboard_config.yaml.</div></div>`;return;}
@@ -1365,6 +1504,7 @@ function setTab(t){S.tab=t;renderCharts();}
 function zoom(src,cap){$("lbimg").src=src;$("lbcap").textContent=cap||"";$("lb").style.display="flex";}
 document.querySelectorAll(".et[data-et]").forEach(b=>b.onclick=()=>{S.et=b.dataset.et;render();});
 document.querySelectorAll(".ds[data-ds]").forEach(b=>b.onclick=()=>{S.ds=b.dataset.ds;render();});
+$("ivbtns").onchange=e=>{S.iv=e.target.value;render();};
 document.addEventListener("keydown",e=>{if(e.key==="Escape")$("lb").style.display="none";});
 render();
 </script></body></html>

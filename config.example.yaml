@@ -44,6 +44,39 @@ vllm_think:
     model_name: "qwen3.8-27b-think"
     temperature: 0.0
 
+# Newer OpenAI models for the VLM pre-check, reasoning off (the 5.6 models
+# default to medium when the parameter is omitted).
+openai_gpt54:
+  api: openai
+  api_key: "your-openai-api-key-here"
+  request_extras: {reasoning_effort: none}
+  object_detection_model: {model_name: "gpt-5.4", temperature: 0.0}
+  fluent_classification_model: {model_name: "gpt-5.4", temperature: 0.0}
+
+openai_gpt56_sol:
+  api: openai
+  api_key: "your-openai-api-key-here"
+  request_extras: {reasoning_effort: none}
+  object_detection_model: {model_name: "gpt-5.6-sol", temperature: 0.0}
+  fluent_classification_model: {model_name: "gpt-5.6-sol", temperature: 0.0}
+
+openai_gpt56_luna:
+  api: openai
+  api_key: "your-openai-api-key-here"
+  request_extras: {reasoning_effort: none}
+  object_detection_model: {model_name: "gpt-5.6-luna", temperature: 0.0}
+  fluent_classification_model: {model_name: "gpt-5.6-luna", temperature: 0.0}
+
+# VLM inference over an image pool (benchmark/data_generator.py::run_inference,
+# benchmark/infer_image_subset.py). An absent block is both options off.
+image_inference:
+  classification_cache: false      # true: each distinct image is classified once per corpus and
+                                   # classifier configuration; results in <corpus>/classification_cache/
+  classification_cache_claim_timeout_seconds: 600   # a worker waiting on another worker's unfinished
+                                   # classification of the same image takes it over after this long
+  skip_frames_of_gt_setup: none    # init_final: the first and last frame are not classified and their
+                                   # states are written fully masked (init | final | init_final | none)
+
 # Default Paths
 paths:
   domains_dir: "src/domains"

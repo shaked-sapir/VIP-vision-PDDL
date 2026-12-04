@@ -1,4 +1,4 @@
-(define (problem depot-d2-p3-t1-p10)
+(define (problem depot-d2-p3-t1-example)
   (:domain depot)
 
   (:objects
@@ -10,27 +10,26 @@
   )
 
   (:init
-    (at-truck t1 d1)
+    (at-truck t1 d2)
     (at-crane c1 d1)
     (empty-crane c1)
     (at-crane c2 d2)
     (empty-crane c2)
     (at-pile pile1 d1)
     (at-pile pile2 d2)
-    (on-pile p1 pile1)
-    (at p1 d1)
-    (on p2 p1)
-    (at p2 d1)
-    (on p3 p2)
+    (on-pile p3 pile1)
     (at p3 d1)
-    (clear p3)
-    (clear pile2)
+    (on p1 p3)
+    (at p1 d1)
+    (clear p1)
+    (on-pile p2 pile2)
+    (at p2 d2)
+    (clear p2)
   )
 
   (:goal
     (and
       (at p1 d2)
-      (at p2 d2)
       (at p3 d2)
     )
   )

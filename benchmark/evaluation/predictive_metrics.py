@@ -33,8 +33,11 @@ NULL_PREDICTIVE_RESULT: Dict[str, Optional[float]] = {
 #: state, so AMLGym averages over an empty operator set and returns NaN.
 NO_APPLICABLE_OPERATOR = "no_applicable_operator"
 
-#: ``pred_undefined_reason`` when no simulator could be built at all.
+#: ``pred_undefined_reason`` when test states exist but no simulator could be built.
 NO_SIMULATOR = "no_simulator"
+
+#: ``pred_undefined_reason`` when no test problem of the fold has a test state.
+NO_TEST_STATES = "no_test_states"
 
 #: ``pred_undefined_reason`` when ``predictive_power`` itself raised.
 PREDICTIVE_POWER_FAILED = "predictive_power_failed"
@@ -74,6 +77,7 @@ def evaluate_predictive_power(
     sim_learned_list = []
     sim_ref_list = []
     states_list = []
+    problems_with_states = 0
 
     for problem_path in test_problem_paths:
         problem_filename = Path(problem_path).name
@@ -84,7 +88,9 @@ def evaluate_predictive_power(
 
         problem_states = all_test_states[problem_filename]
         if not problem_states:
+            logger.warning(f"Empty test-state list for {problem_filename}, skipping.")
             continue
+        problems_with_states += 1
 
         try:
             sim_learned_list.append(CompatibleUPEnv(learned_model_path, problem_path))
@@ -94,6 +100,16 @@ def evaluate_predictive_power(
             print(f"  [PRED] Failed to create CompatibleUPEnv for {problem_filename}: {e}")
             import traceback
             traceback.print_exc()
+
+    if not problems_with_states:
+        logger.error(
+            "None of the %d test problem(s) has a test state in '%s', so the "
+            "predictive metrics of '%s' are null. This is a property of the "
+            "fold's S_test, not of the model.",
+            len(test_problem_paths), test_states_file, learned_model_path,
+        )
+        print("  [PRED] ERROR: the fold has no test states — null predictive metrics.")
+        return {**NULL_PREDICTIVE_RESULT, "pred_undefined_reason": NO_TEST_STATES}
 
     if not sim_learned_list:
         logger.error(
