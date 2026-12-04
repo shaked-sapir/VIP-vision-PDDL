@@ -34,3 +34,14 @@ def test_parse_accepts_values_and_members_and_rejects_others() -> None:
     assert GtSetup.parse(GtSetup.NONE) is GtSetup.NONE
     with pytest.raises(ValueError, match="unknown gt_setup"):
         GtSetup.parse("both")
+
+
+def test_a_setup_covers_the_setups_whose_states_it_gives():
+    from src.utils.gt_setup import GtSetup
+
+    assert all(setup.covers(GtSetup.NONE) for setup in GtSetup)
+    assert GtSetup.INIT_FINAL.covers(GtSetup.INIT) and GtSetup.INIT_FINAL.covers(GtSetup.FINAL)
+    assert GtSetup.INIT_FINAL.covers(GtSetup.INIT_FINAL)
+    assert not GtSetup.INIT.covers(GtSetup.INIT_FINAL)
+    assert not GtSetup.INIT.covers(GtSetup.FINAL) and not GtSetup.FINAL.covers(GtSetup.INIT)
+    assert not GtSetup.NONE.covers(GtSetup.INIT)

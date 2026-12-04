@@ -277,6 +277,159 @@ class TestResume:
         assert hit and predicates == stored
 
 
+class TestClaimOwnership:
+    """A claim is removed only by its holder or by a waiter that judged that very claim abandoned."""
+
+    FINGERPRINT, IMAGE = "f" * 64, "0" * 64
+
+    def _cache(self, tmp_path, **kwargs) -> ClassificationCache:
+        return ClassificationCache(tmp_path / "cache", poll_seconds=0.01, **kwargs)
+
+    def _claim(self, cache: ClassificationCache) -> Path:
+        return cache.entry_path(self.FINGERPRINT, self.IMAGE).with_suffix(".claim")
+
+    def test_a_late_takeover_leaves_the_successors_live_claim(self, tmp_path):
+        cache = self._cache(tmp_path)
+        claim = self._claim(cache)
+        claim.parent.mkdir(parents=True)
+        claim.write_text(json.dumps({"host": socket.gethostname(), "pid": _dead_pid(), "token": "dead"}))
+
+        cache._take_over(claim, "dead")
+        successor = cache._acquire(claim)
+        cache._take_over(claim, "dead")
+
+        assert successor is not None
+        assert json.loads(claim.read_text())["token"] == successor
+
+    def test_a_holder_does_not_release_a_claim_it_no_longer_holds(self, tmp_path):
+        cache = self._cache(tmp_path)
+        claim = self._claim(cache)
+        first = cache._acquire(claim)
+        claim.unlink()
+        second = cache._acquire(claim)
+
+        cache._release(claim, first)
+        assert json.loads(claim.read_text())["token"] == second
+
+        cache._release(claim, second)
+        assert not claim.exists()
+
+    def test_a_claim_exists_only_with_its_content(self, tmp_path):
+        cache = self._cache(tmp_path)
+        claim = self._claim(cache)
+        token = cache._acquire(claim)
+
+        assert json.loads(claim.read_text()) == {
+            "host": socket.gethostname(), "pid": os.getpid(), "token": token}
+        assert cache._acquire(claim) is None
+        assert sorted(p.name for p in claim.parent.iterdir()) == [claim.name]
+
+    def test_many_waiters_on_a_dead_holders_claim_make_one_call(self, tmp_path):
+        for attempt in range(5):
+            root = tmp_path / str(attempt)
+            backend = FakeImageBackend(delay_seconds=0.1)
+            frame = _frame(root / "p0", "state_0001.png", b"image-1")
+            classifiers = [_cached(root, backend) for _ in range(12)]
+            claim = root / "cache" / classifiers[0].fingerprint() / f"{file_sha256(frame)}.claim"
+            claim.write_text(json.dumps({"host": socket.gethostname(), "pid": _dead_pid(), "token": "dead"}))
+            results = [None] * len(classifiers)
+            barrier = threading.Barrier(len(classifiers))
+
+            def run(index: int) -> None:
+                barrier.wait()
+                results[index] = classifiers[index].classify(frame)
+
+            threads = [threading.Thread(target=run, args=(i,)) for i in range(len(classifiers))]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+
+            assert backend.calls == 1
+            assert all(result == results[0] for result in results)
+            assert not claim.exists()
+
+    def test_a_result_computed_beside_a_stored_entry_is_replaced_by_the_entry(self, tmp_path):
+        cache = self._cache(tmp_path)
+        stored = {"clear(a:block)": PredicateTruthValue.TRUE}
+
+        def compute():
+            cache.store(self.FINGERPRINT, self.IMAGE, stored)
+            return {"clear(a:block)": PredicateTruthValue.FALSE}
+
+        predicates, hit = cache.get_or_compute(self.FINGERPRINT, self.IMAGE, compute)
+
+        assert predicates == stored and not hit
+        assert cache.load(self.FINGERPRINT, self.IMAGE) == stored
+
+
+class TestWaiting:
+    FINGERPRINT, IMAGE = "f" * 64, "0" * 64
+
+    def test_a_waiter_reports_the_holder_and_the_takeover_time(self, tmp_path, capsys):
+        cache = ClassificationCache(
+            tmp_path / "cache", claim_timeout_seconds=45, poll_seconds=0.02, wait_log_seconds=0.05)
+        claim = cache.entry_path(self.FINGERPRINT, self.IMAGE).with_suffix(".claim")
+        claim.parent.mkdir(parents=True)
+        claim.write_text(json.dumps({"host": "node-17", "pid": 4242, "token": "t"}))
+        stored = {"clear(a:block)": PredicateTruthValue.TRUE}
+        threading.Timer(0.4, lambda: cache.store(self.FINGERPRINT, self.IMAGE, stored)).start()
+
+        cache.get_or_compute(self.FINGERPRINT, self.IMAGE, lambda: pytest.fail("computed"))
+
+        printed = capsys.readouterr().out
+        assert "claimed by pid 4242 on node-17" in printed
+        assert "taken over after 45 s" in printed
+
+    def test_a_claim_of_another_host_is_taken_over_after_the_configured_timeout(self, tmp_path, capsys):
+        cache = ClassificationCache(tmp_path / "cache", claim_timeout_seconds=0.3, poll_seconds=0.02)
+        claim = cache.entry_path(self.FINGERPRINT, self.IMAGE).with_suffix(".claim")
+        claim.parent.mkdir(parents=True)
+        claim.write_text(json.dumps({"host": "node-17", "pid": 4242, "token": "t"}))
+
+        started = time.monotonic()
+        _, hit = cache.get_or_compute(
+            self.FINGERPRINT, self.IMAGE, lambda: {"clear(a:block)": PredicateTruthValue.TRUE})
+
+        assert not hit and 0.25 < time.monotonic() - started < 5
+        assert "took over the claim" in capsys.readouterr().out
+
+    def test_the_default_timeout_is_ten_minutes_and_must_be_positive(self, tmp_path):
+        assert ClassificationCache(tmp_path).claim_timeout_seconds == 600
+        with pytest.raises(ValueError, match="positive"):
+            ClassificationCache(tmp_path, claim_timeout_seconds=0)
+
+
+class TestIdentityRecord:
+    def test_simultaneous_writers_leave_one_readable_file_and_no_temp_files(self, tmp_path):
+        cache = ClassificationCache(tmp_path / "cache")
+        identity = {"model": "fake-vlm", "universe": [f"p{i}" for i in range(2000)]}
+        barrier = threading.Barrier(16)
+
+        def run() -> None:
+            barrier.wait()
+            cache.record_identity("f" * 64, identity)
+
+        threads = [threading.Thread(target=run) for _ in range(16)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+
+        folder = tmp_path / "cache" / ("f" * 64)
+        assert json.loads((folder / IDENTITY_FILE).read_text()) == identity
+        assert [p.name for p in folder.iterdir()] == [IDENTITY_FILE]
+
+    def test_a_truncated_identity_file_is_rewritten(self, tmp_path):
+        cache = ClassificationCache(tmp_path / "cache")
+        path = tmp_path / "cache" / ("f" * 64) / IDENTITY_FILE
+        path.parent.mkdir(parents=True)
+        path.write_text('{"model": "fa')
+
+        cache.record_identity("f" * 64, {"model": "fake-vlm"})
+        assert json.loads(path.read_text()) == {"model": "fake-vlm"}
+
+
 def _dead_pid() -> int:
     """The id of a process that has exited."""
     process = multiprocessing.get_context("spawn").Process(target=int)

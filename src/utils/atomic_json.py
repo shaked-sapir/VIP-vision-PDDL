@@ -2,7 +2,7 @@
 
 import json
 import os
-import threading
+import uuid
 from pathlib import Path
 from typing import Any, Optional
 
@@ -16,7 +16,7 @@ def write_json_atomic(path: Path, payload: Any, *, indent: int = 2) -> None:
     see either the previous complete file or the new one.
     """
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f"{path.name}.tmp.{os.getpid()}.{threading.get_ident()}")
+    tmp = path.with_name(f"{path.name}.tmp.{os.getpid()}.{uuid.uuid4().hex}")
     try:
         with open(tmp, "w") as f:
             json.dump(payload, f, indent=indent)

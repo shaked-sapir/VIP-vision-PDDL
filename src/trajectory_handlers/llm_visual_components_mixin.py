@@ -29,17 +29,16 @@ class LLMVisualComponentsMixin:
 
     def __init__(self, *, pddl_domain_file: Path, vendor: str = "openai",
                  example_dir: Path | None = None,
-                 classification_cache_dir: Path | None = None, **kwargs):
+                 classification_cache: Optional[ClassificationCache] = None, **kwargs):
         """Args:
             pddl_domain_file: The domain the classified predicates belong to.
             vendor: A vendor block of ``config.yaml``.
             example_dir: The held-out one-shot example folder, or ``None``.
-            classification_cache_dir: Folder of the per-image classification
-                cache; ``None`` classifies every frame.
+            classification_cache: The per-image classification cache;
+                ``None`` classifies every frame.
         """
         super().__init__(**kwargs)
-        self.classification_cache_dir: Optional[Path] = (
-            Path(classification_cache_dir) if classification_cache_dir else None)
+        self.classification_cache = classification_cache
         self.vendor = vendor
         self.example_dir = Path(example_dir) if example_dir else None
         self.domain = DomainParser(pddl_domain_file, partial_parsing=True).parse_domain()
@@ -67,6 +66,6 @@ class LLMVisualComponentsMixin:
             init_state_image_path=init_state_image_path,
             example_dir=self.example_dir,
         )
-        if self.classification_cache_dir is not None:
+        if self.classification_cache is not None:
             self.fluent_classifier = CachingFluentClassifier(
-                self.fluent_classifier, ClassificationCache(self.classification_cache_dir))
+                self.fluent_classifier, self.classification_cache)

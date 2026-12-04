@@ -29,7 +29,7 @@ import sys
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence
 
 # Add project root to Python path
 project_root = Path(__file__).parent.parent
@@ -62,6 +62,11 @@ from src.utils.corpus_layout import (
     POOL_SUBPATH,
     corpus_root,
 )
+from src.fluent_classification.classification_cache import (
+    DEFAULT_CLAIM_TIMEOUT_SECONDS,
+    ClassificationCache,
+)
+from src.utils.corpus_variant import read_unclassified_gt_setup, write_unclassified_gt_setup
 from src.utils.gt_setup import GtSetup
 
 if TYPE_CHECKING:
@@ -92,10 +97,13 @@ class InferenceOptions:
         classification_cache: Classify each distinct image once per corpus and
             classifier configuration, reusing the result.
         unclassified_gt_setup: The GT setup whose endpoint frames are not classified.
+        claim_timeout_seconds: Age after which a waiting requester takes over
+            another requester's claim on a cache entry.
     """
 
     classification_cache: bool = False
     unclassified_gt_setup: GtSetup = GtSetup.NONE
+    claim_timeout_seconds: float = DEFAULT_CLAIM_TIMEOUT_SECONDS
 
     @classmethod
     def from_config(cls, config: dict) -> "InferenceOptions":
@@ -108,7 +116,20 @@ class InferenceOptions:
         return cls(
             classification_cache=bool(block.get("classification_cache", False)),
             unclassified_gt_setup=GtSetup.parse(block.get("skip_frames_of_gt_setup") or GtSetup.NONE),
+            claim_timeout_seconds=float(
+                block.get("classification_cache_claim_timeout_seconds", DEFAULT_CLAIM_TIMEOUT_SECONDS)),
         )
+
+    def cache(self, problem_dir: Optional[Path]) -> Optional[ClassificationCache]:
+        """The cache of the corpus ``problem_dir`` belongs to, or ``None`` when off.
+
+        Raises:
+            ValueError: if the cache is on and ``problem_dir`` is not in a corpus pool.
+        """
+        cache_dir = self.cache_dir(problem_dir)
+        if cache_dir is None:
+            return None
+        return ClassificationCache(cache_dir, claim_timeout_seconds=self.claim_timeout_seconds)
 
     def cache_dir(self, problem_dir: Optional[Path]) -> Optional[Path]:
         """The cache folder of the corpus ``problem_dir`` belongs to, or ``None`` when off.
@@ -121,6 +142,33 @@ class InferenceOptions:
         if problem_dir is None:
             raise ValueError("the classification cache needs the problem folder to find its corpus")
         return corpus_root(problem_dir) / CLASSIFICATION_CACHE_SUBPATH
+
+
+def is_inferred(problem_dir: Path) -> bool:
+    """Whether the folder already holds an inferred trajectory and its masking."""
+    name = problem_dir.name
+    return (problem_dir / f"{name}.masking_info").exists() and (problem_dir / f"{name}.trajectory").exists()
+
+
+def record_unclassified_setup(corpus: Path, problem_dirs: Sequence[Path], setup: GtSetup) -> None:
+    """Record which endpoint frames the corpus's pool leaves unclassified.
+
+    A pool with inferred problems and no record left none unclassified. A
+    ``none`` setup is checked and not written.
+
+    Raises:
+        ValueError: if the pool was inferred under another setting.
+    """
+    recorded = read_unclassified_gt_setup(corpus)
+    if recorded is None and any(is_inferred(d) for d in problem_dirs):
+        recorded = GtSetup.NONE
+    if recorded is not None and recorded is not setup:
+        raise ValueError(
+            f"{corpus} was inferred with skip_frames_of_gt_setup '{recorded.value}' and "
+            f"'{setup.value}' was asked for; a pool holds one setting"
+        )
+    if setup is not GtSetup.NONE:
+        write_unclassified_gt_setup(corpus, setup)
 
 
 def _protocol_tag(example_dir: Optional[Path]) -> str:
@@ -259,7 +307,7 @@ def _build_handler(domain: str, vendor: str, inference_workers: int, *,
     domain_config = config["domains"][registry["config_key"]]
     options = options or InferenceOptions.from_config(config)
     return registry["handler_class"](
-        classification_cache_dir=options.cache_dir(problem_dir),
+        classification_cache=options.cache(problem_dir),
         unclassified_gt_setup=options.unclassified_gt_setup,
         domain_name=domain_config.get("gym_domain_name", registry["config_key"]),
         pddl_domain_file=Path(domain_config["domain_file"]),
@@ -282,12 +330,17 @@ def run_inference(domain: str, image_trajectories_dir: Path, *, vendor: str = "o
         The folders inferred successfully.
     """
     problem_dirs = _collect_problem_dirs(image_trajectories_dir)
+    options = InferenceOptions.from_config(load_config())
+    if problem_dirs and options.unclassified_gt_setup is not GtSetup.NONE:
+        record_unclassified_setup(
+            corpus_root(problem_dirs[0]), problem_dirs, options.unclassified_gt_setup)
     done: List[Path] = []
     for index, problem_dir in enumerate(problem_dirs):
         name = problem_dir.name
         print(f"[{index + 1}/{len(problem_dirs)}] Inferring {name}...")
         try:
-            handler = _build_handler(domain, vendor, inference_workers, problem_dir=problem_dir)
+            handler = _build_handler(
+                domain, vendor, inference_workers, problem_dir=problem_dir, options=options)
             handler.run_pipeline(problem_name=name, images_path=problem_dir)
             done.append(problem_dir)
             print(f"  ✓ {name}\n")

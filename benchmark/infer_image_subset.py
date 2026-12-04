@@ -55,6 +55,8 @@ from benchmark.data_generator import (
     _DOMAIN_REGISTRY,
     _build_handler,
     _example_dir,
+    is_inferred,
+    record_unclassified_setup,
 )
 from benchmark.experiment_running_helpers.run_fold import cv_split, select_training_pool
 from src.utils.config import load_config
@@ -102,12 +104,6 @@ def listed_problems(names: Iterable[str], pool: Path) -> List[Path]:
     if missing:
         raise FileNotFoundError(f"{len(missing)} listed problems are not in {pool}: {missing[:5]}")
     return dirs
-
-
-def is_inferred(problem_dir: Path) -> bool:
-    """Whether the folder already holds an inferred trajectory and its masking."""
-    name = problem_dir.name
-    return (problem_dir / f"{name}.masking_info").exists() and (problem_dir / f"{name}.trajectory").exists()
 
 
 def backend_usage(handler) -> Dict[str, float]:
@@ -232,13 +228,16 @@ def run(
 
     Raises:
         ValueError: if the corpus was classified under another model, reasoning
-            mode or example protocol.
+            mode or example protocol, or its pool was inferred with other
+            endpoint frames left unclassified.
     """
     registry = _DOMAIN_REGISTRY[domain]
     config = load_config()
     domain_config = config["domains"][registry["config_key"]]
     domain_file = Path(domain_config["domain_file"])
     options = options or InferenceOptions.from_config(config)
+    record_unclassified_setup(
+        data_dir, pool_problem_dirs(data_dir / IMAGE_POOL_SUBPATH), options.unclassified_gt_setup)
     write_corpus_variant(
         data_dir, CorpusVariant.from_vendor_block(config[vendor], _example_dir(domain_config)))
     log_path = data_dir / USAGE_LOG_NAME
@@ -278,6 +277,8 @@ def _options(args: argparse.Namespace) -> InferenceOptions:
     options = InferenceOptions.from_config(load_config())
     if args.classification_cache is not None:
         options = replace(options, classification_cache=args.classification_cache == "on")
+    if args.claim_timeout is not None:
+        options = replace(options, claim_timeout_seconds=args.claim_timeout)
     if args.skip_gt_frames is not None:
         options = replace(options, unclassified_gt_setup=GtSetup.parse(args.skip_gt_frames))
     return options
@@ -305,6 +306,10 @@ def main() -> int:
     parser.add_argument("--skip-gt-frames", choices=[s.value for s in GtSetup], default=None,
                         help="do not classify the endpoint frames this GT setup gives; "
                              "default: image_inference.skip_frames_of_gt_setup of config.yaml")
+    parser.add_argument("--claim-timeout", type=float, default=None,
+                        help="seconds after which a waiting worker takes over another worker's "
+                             "claim on a cache entry; default: "
+                             "image_inference.classification_cache_claim_timeout_seconds, else 600")
     parser.add_argument("--list-only", action="store_true",
                         help="print the selection and its frame count, classify nothing")
     parser.add_argument("--summary", action="store_true",
