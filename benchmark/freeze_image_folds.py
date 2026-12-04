@@ -34,7 +34,10 @@ import yaml
 from pddl_plus_parser.lisp_parsers import DomainParser
 
 from benchmark import experiment_runner
-from benchmark.evaluation.test_states_generator import generate_predictive_power_test_states
+from benchmark.evaluation.test_states_generator import (
+    TestStatesRule,
+    generate_predictive_power_test_states,
+)
 from benchmark.experiment_running_helpers.cleaned_trajectories import save_fold_observations
 from benchmark.experiment_running_helpers.data_source import ImageDataSource, PreparedTrajectory
 from benchmark.experiment_running_helpers.fold_corruption import record_fold_corruption
@@ -253,6 +256,7 @@ def freeze_domain(
         "normalized": normalized,
         "data_source_type": type(data_source).__name__,
         "frozen_by": "benchmark.freeze_image_folds",
+        "test_states_rule": TestStatesRule.parse(plan.test_states_rule).value,
         **({} if plan.gt_setup is GtSetup.INIT else {"gt_setup": plan.gt_setup.value}),
     })
 

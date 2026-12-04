@@ -251,27 +251,36 @@ def _test_states_file_is_empty(instance_dir: Path) -> bool:
     return isinstance(states, dict) and not any(states.values())
 
 
-def instance_lacks_test_states(instance_dir: Path) -> bool:
-    """True when the instance's predictive metrics are undefined for want of test states.
+def row_lacks_test_states(row: dict, states_file_empty: bool) -> bool:
+    """True when this row's predictive metrics are undefined for want of test states.
 
-    Either a row says so (``no_test_states``), or a row recorded ``no_simulator``
-    and the fold's test_states.json is empty, which is how rows written before
-    the ``no_test_states`` reason report the same fold.
+    Either the row says so (``no_test_states``), or it recorded ``no_simulator``
+    while the fold's test_states.json is empty, which is how a row written
+    before the ``no_test_states`` reason reports the same fold.
     """
-    reasons = {row.get("pred_undefined_reason") for row in _fold_rows(instance_dir)}
-    if NO_TEST_STATES in reasons:
-        return True
-    return NO_SIMULATOR in reasons and _test_states_file_is_empty(instance_dir)
+    reason = row.get("pred_undefined_reason")
+    return reason == NO_TEST_STATES or (reason == NO_SIMULATOR and states_file_empty)
+
+
+def instance_lacks_test_states(instance_dir: Path) -> bool:
+    """True when any row of the instance is undefined for want of test states."""
+    rows = _fold_rows(instance_dir)
+    if not any(row.get("pred_undefined_reason") in (NO_TEST_STATES, NO_SIMULATOR) for row in rows):
+        return False
+    empty = _test_states_file_is_empty(instance_dir)
+    return any(row_lacks_test_states(row, empty) for row in rows)
 
 
 def _baseline_rows(instance_dir: Path, metric_keys: List[str],
-                   undefined_as_zero: bool = True) -> Dict[str, Dict[str, float]]:
+                   exclude_no_test_states: bool = False) -> Dict[str, Dict[str, float]]:
     """Per baseline algorithm: its metric values from fold_result.json.
 
-    ``undefined_as_zero=False`` leaves a row's undefined predictive metrics out
-    instead of scoring them 0.
+    An undefined predictive metric is scored 0. With ``exclude_no_test_states``
+    a row that is undefined for want of test states is the exception: its
+    predictive metrics are left out. The decision is per row.
     """
     rows = _fold_rows(instance_dir)
+    states_file_empty = exclude_no_test_states and _test_states_file_is_empty(instance_dir)
     out: Dict[str, Dict[str, float]] = {}
     for row in rows:
         alg = row.get("algorithm")
@@ -283,7 +292,7 @@ def _baseline_rows(instance_dir: Path, metric_keys: List[str],
             # found no CFM, which would mix failures into the series.
             continue
         vals = {k: row[k] for k in metric_keys if _finite(row.get(k))}
-        if undefined_as_zero:
+        if not (exclude_no_test_states and row_lacks_test_states(row, states_file_empty)):
             vals.update(_undefined_as_zero(row, metric_keys))
         if vals:
             out[alg] = vals
@@ -300,8 +309,8 @@ def cell_learning_curves(testing_dir: Path, metric_keys: List[str],
 
     When some instance's fold has no test states the result also carries
     ``"no_test_states": {"policy": ..., "folds": {ntraj: count}}``. Under
-    ``"zero"`` those instances' predictive metrics are fold values of 0; under
-    ``"exclude"`` they are left out of the fold values.
+    ``"zero"`` the rows undefined for want of test states are fold values of 0;
+    under ``"exclude"`` those rows, and only those, are left out.
     """
     series: Dict[str, Dict[str, Dict[int, List[float]]]] = {}
     ntrajs: set = set()
@@ -319,11 +328,10 @@ def cell_learning_curves(testing_dir: Path, metric_keys: List[str],
         ntrajs.add(ntraj)
         for alg, vals in _cfm_last_and_best(inst, metric_keys).items():
             _add(alg, ntraj, vals)
-        lacks_states = instance_lacks_test_states(inst)
-        if lacks_states:
+        if instance_lacks_test_states(inst):
             stateless[ntraj] = stateless.get(ntraj, 0) + 1
-        keep_zero = not (lacks_states and no_test_states_policy == "exclude")
-        for alg, vals in _baseline_rows(inst, metric_keys, undefined_as_zero=keep_zero).items():
+        exclude = no_test_states_policy == "exclude"
+        for alg, vals in _baseline_rows(inst, metric_keys, exclude_no_test_states=exclude).items():
             _add(alg, ntraj, vals)
 
     curves = {

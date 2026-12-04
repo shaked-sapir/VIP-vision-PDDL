@@ -28,7 +28,7 @@ import random
 from abc import ABC, abstractmethod
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional, Sequence, Set, Tuple
+from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Set, Tuple
 
 from src.trace_generation import pddl_bridge
 from src.trace_generation.trace_step import TraceStep
@@ -142,6 +142,7 @@ def walk_problem(
     preserve_solvability: bool = False,
     stop_at_goal: bool = False,
     min_distinct_states: int = 0,
+    on_no_plan: Optional[Callable[[], None]] = None,
     max_planning_time: int = DEFAULT_MAX_PLANNING_TIME,
     max_replanning_time: int = DEFAULT_MAX_REPLANNING_TIME,
     max_random_trials: int = DEFAULT_MAX_RANDOM_TRIALS,
@@ -164,6 +165,8 @@ def walk_problem(
             under ``stop_at_goal``, or no plan found) continues with random
             actions until it has visited this many distinct states, the
             initial one included, or ``max_steps`` is spent. ``0`` disables it.
+        on_no_plan: Called once when the planner finds no plan from the
+            walk's current state within ``max_planning_time``.
         max_planning_time: Planner timeout, in seconds.
         max_replanning_time: Solvability-check timeout, in seconds.
         max_random_trials: Random actions tried per substitution when
@@ -194,7 +197,7 @@ def walk_problem(
             simulator, problem, resolved, fluents, state, rng,
             p_rnd=p_rnd, max_steps=max_steps,
             preserve_solvability=preserve_solvability, stop_at_goal=stop_at_goal,
-            min_distinct_states=min_distinct_states,
+            min_distinct_states=min_distinct_states, on_no_plan=on_no_plan,
             max_planning_time=max_planning_time,
             max_replanning_time=max_replanning_time,
             max_random_trials=max_random_trials,
@@ -248,6 +251,7 @@ def _guided_walk(
     preserve_solvability: bool,
     stop_at_goal: bool,
     min_distinct_states: int = 0,
+    on_no_plan: Optional[Callable[[], None]] = None,
     max_planning_time: int,
     max_replanning_time: int,
     max_random_trials: int,
@@ -267,6 +271,8 @@ def _guided_walk(
                 "Walk truncated after %d of %d steps: the planner found no plan "
                 "from the current state within %ds.",
                 emitted, max_steps, max_planning_time)
+            if on_no_plan is not None:
+                on_no_plan()
             yield from _walk_until_distinct(
                 simulator, resolved, fluents, state, rng, visited,
                 min_distinct_states, max_steps - emitted)

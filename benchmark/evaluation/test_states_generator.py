@@ -38,7 +38,7 @@ import random
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
-from typing import Any, Dict, List, Sequence, Optional
+from typing import Any, Callable, Dict, List, Sequence, Optional
 
 from src.trace_generation.sources import (
     ground_actions_of,
@@ -79,7 +79,10 @@ class TestStatesRule(str, Enum):
     contributes no state.
 
     ``MIN_DISTINCT``: the walk continues past the goal with random actions until
-    it has visited ``traj_len_min`` distinct states; every walk is kept.
+    it has visited ``traj_len_min`` distinct states; every walk is kept. A
+    problem is abandoned only when the planner finds no plan in
+    ``_ABANDON_AFTER_REPEATS + 1`` consecutive walks; the states those walks
+    visited are kept.
     """
 
     __test__ = False  # not a pytest class, despite the name
@@ -99,7 +102,7 @@ class TestStatesRule(str, Enum):
             raise ValueError(f"Unknown test_states_rule {value!r}. Available: {names}.") from None
 
 
-DEFAULT_TEST_STATES_RULE = TestStatesRule.MIN_DISTINCT
+DEFAULT_TEST_STATES_RULE = TestStatesRule.PLAN_ONLY
 
 
 @dataclass(frozen=True)
@@ -109,6 +112,7 @@ class ProblemStates:
     states: List[List[str]]
     walks_attempted: int
     walks_kept: int
+    planner_failures: int = 0
 
 
 # ---------------------------------------------------------------------------
@@ -125,6 +129,7 @@ def _trajectory_states(
     max_replanning_time: int,
     max_random_trials: int,
     min_distinct_states: int = 0,
+    on_no_plan: Optional[Callable[[], None]] = None,
 ) -> List[Any]:
     """Walk the problem once and return the states it visited, in order.
 
@@ -139,6 +144,7 @@ def _trajectory_states(
         preserve_solvability=True,
         stop_at_goal=True,
         min_distinct_states=min_distinct_states,
+        on_no_plan=on_no_plan,
         max_planning_time=max_planning_time,
         max_replanning_time=max_replanning_time,
         max_random_trials=max_random_trials,
@@ -191,6 +197,8 @@ def _collect_problem_states(
     max_attempts = num_trajectories * 3  # allow retries for short trajectories
     last_rejected_length = None
     repeats = 0
+    planner_failures: List[int] = []
+    consecutive_planner_failures = 0
 
     while trajectories_generated < num_trajectories and attempts < max_attempts:
         attempts += 1
@@ -203,10 +211,14 @@ def _collect_problem_states(
                 max_planning_time, _DEFAULT_MAX_REPLANNING_TIME,
                 _DEFAULT_MAX_RANDOM_TRIALS,
                 min_distinct_states=traj_len_min if extend else 0,
+                on_no_plan=lambda: planner_failures.append(attempts),
             )
         except Exception as e:
             logger.warning(f"Trajectory generation failed: {e}")
             continue
+
+        planner_failed = bool(planner_failures) and planner_failures[-1] == attempts
+        consecutive_planner_failures = consecutive_planner_failures + 1 if planner_failed else 0
 
         if not extend and len(states) < traj_len_min:
             repeats = repeats + 1 if len(states) == last_rejected_length else 0
@@ -234,7 +246,15 @@ def _collect_problem_states(
                 seen_state_sets.add(key)
                 collected_states.append(literals)
 
-    return ProblemStates(collected_states, attempts, trajectories_generated)
+        if extend and consecutive_planner_failures > _ABANDON_AFTER_REPEATS:
+            logger.warning(
+                f"The planner found no plan in {consecutive_planner_failures} "
+                f"consecutive walks; abandoning this problem with the states so far."
+            )
+            break
+
+    return ProblemStates(collected_states, attempts, trajectories_generated,
+                         planner_failures=len(planner_failures))
 
 
 def _generation_info(
@@ -261,6 +281,7 @@ def _generation_info(
                 "states": len(result.states),
                 "walks_attempted": result.walks_attempted,
                 "walks_kept": result.walks_kept,
+                "planner_failures": result.planner_failures,
             }
             for name, result in per_problem.items()
         },
@@ -319,8 +340,9 @@ def generate_predictive_power_test_states(
         max_planning_time: Planner timeout in seconds.
         seed: Random seed for reproducibility.
         rule: A :class:`TestStatesRule` or its value; ``None`` is
-            ``DEFAULT_TEST_STATES_RULE``. ``plan_only`` reproduces the files
-            written before the rules existed.
+            ``DEFAULT_TEST_STATES_RULE`` (``plan_only``, the rule of the files
+            written before the rules existed). An existing file generated
+            under another rule raises ``ValueError``.
 
     Returns:
         Path to the generated test_states.json file.
@@ -334,10 +356,11 @@ def generate_predictive_power_test_states(
     if output_path.exists():
         existing = recorded_rule(output_path)
         if existing is not rule:
-            logger.warning(
-                "S_test at %s was generated under rule '%s', not the requested "
-                "'%s'; it is reused as it is. Delete it to regenerate.",
-                output_path, existing.value, rule.value,
+            raise ValueError(
+                f"S_test at {output_path} was generated under rule "
+                f"'{existing.value}', not the requested '{rule.value}'. Request "
+                f"'{existing.value}', or write the '{rule.value}' states to "
+                f"another experiment directory."
             )
         logger.info(f"S_test already exists at {output_path}, skipping generation.")
         return output_path

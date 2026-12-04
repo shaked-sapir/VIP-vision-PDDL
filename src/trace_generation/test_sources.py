@@ -503,3 +503,25 @@ def test_a_problem_that_starts_at_its_goal_still_walks(tmp_path: Path):
     solved.write_text(PROBLEM1.read_text().replace("(holding a)", "(ontable a)"))
     assert _guided_steps(solved, max_steps=29)[0] == []
     assert _guided_steps(solved, max_steps=29, min_distinct_states=5)[1] == 5
+
+
+def test_a_walk_with_no_plan_reports_it_once(monkeypatch):
+    """The planner finding nothing is reported; the walk still continues to the minimum."""
+    monkeypatch.setattr(sources, "_plan_from", lambda *a, **kw: None)
+    problem = sources.parse_problem(BLOCKS_DOMAIN, PROBLEM1)
+    ground = sources.ground_actions_of(BLOCKS_DOMAIN, PROBLEM1)
+    reports = []
+    steps = list(sources.walk_problem(
+        problem, ground, rng=random.Random(3), p_rnd=0.0, max_steps=29, stop_at_goal=True,
+        min_distinct_states=5, on_no_plan=lambda: reports.append(1)))
+    assert reports == [1]
+    assert len(steps) >= 4
+
+
+def test_a_walk_that_finds_its_plan_reports_nothing():
+    problem = sources.parse_problem(BLOCKS_DOMAIN, PROBLEM1)
+    ground = sources.ground_actions_of(BLOCKS_DOMAIN, PROBLEM1)
+    reports = []
+    list(sources.walk_problem(problem, ground, rng=random.Random(3), p_rnd=0.0, max_steps=29,
+                              stop_at_goal=True, on_no_plan=lambda: reports.append(1)))
+    assert reports == []

@@ -96,6 +96,42 @@ class TestPolicy:
         assert "no_test_states" not in cell_learning_curves(root, METRICS, "exclude")
 
 
+class TestMixedRowsInOneInstance:
+    """A fold whose states were regenerated holds old stateless rows beside rows scored later."""
+
+    @pytest.fixture
+    def mixed(self, tmp_path: Path) -> Path:
+        root = tmp_path / "testing"
+        _instance(root, 0, [
+            _row("STALE", None, "no_test_states"),
+            _row("NOWHERE", None, "no_applicable_operator"),
+            _row("SCORED", 0.7, None),
+        ], {"p0.pddl": [["(p)"]]})
+        return root
+
+    def test_exclude_drops_only_the_row_that_lacks_test_states(self, mixed: Path):
+        algs = cell_learning_curves(mixed, METRICS, "exclude")["algs"]
+        assert "pred_app_precision" not in algs["STALE"]
+        assert algs["NOWHERE"]["pred_app_precision"]["3"] == [0.0]
+        assert algs["SCORED"]["pred_app_precision"]["3"] == [0.7]
+
+    def test_zero_scores_both_undefined_rows(self, mixed: Path):
+        algs = cell_learning_curves(mixed, METRICS)["algs"]
+        assert algs["STALE"]["pred_app_precision"]["3"] == [0.0]
+        assert algs["NOWHERE"]["pred_app_precision"]["3"] == [0.0]
+
+    def test_the_instance_is_still_counted(self, mixed: Path):
+        assert cell_learning_curves(mixed, METRICS, "exclude")["no_test_states"]["folds"] == {"3": 1}
+
+    def test_an_old_no_applicable_operator_row_in_a_stateless_fold_keeps_its_zero(self, tmp_path: Path):
+        root = tmp_path / "testing"
+        _instance(root, 0, [_row("OLD", None, "no_simulator"), _row("NOWHERE", None, "no_applicable_operator")],
+                  {"p0.pddl": []})
+        algs = cell_learning_curves(root, METRICS, "exclude")["algs"]
+        assert "pred_app_precision" not in algs["OLD"]
+        assert algs["NOWHERE"]["pred_app_precision"]["3"] == [0.0]
+
+
 class TestPolicyConfig:
     def test_absent_is_zero(self):
         assert no_test_states_policy({}) == "zero"

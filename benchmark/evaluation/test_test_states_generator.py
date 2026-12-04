@@ -55,16 +55,19 @@ class TestPerFoldBudget(unittest.TestCase):
         self.assertEqual(self._run(500, num_trajectories_per_problem=7), 7)
 
 
-def _collect(lengths, rule: TestStatesRule):
+def _collect(lengths, rule: TestStatesRule, no_plan_walks=()):
     """Run _collect_problem_states against a walker yielding ``lengths``.
 
-    Returns ``(result, walker call kwargs)``.
+    ``no_plan_walks`` are the walk indices (or ``"all"``) in which the planner
+    reports no plan. Returns ``(result, walker call kwargs)``.
     """
     calls = []
 
     def fake_walk(*a, **kw):
         i = len(calls)
         calls.append(kw)
+        if no_plan_walks == "all" or i in no_plan_walks:
+            kw["on_no_plan"]()
         length = lengths[min(i, len(lengths) - 1)]
         return [[f"(s{i}_{k})"] for k in range(length)]
 
@@ -120,9 +123,22 @@ class TestMinDistinctRule(unittest.TestCase):
         self.assertEqual(result.walks_kept, 34)
         self.assertEqual(len(result.states), 34 * 2)
 
-    def test_it_is_the_default(self):
-        self.assertIs(gen.DEFAULT_TEST_STATES_RULE, TestStatesRule.MIN_DISTINCT)
-        self.assertIs(TestStatesRule.parse(None), TestStatesRule.MIN_DISTINCT)
+    def test_it_is_not_the_default(self):
+        """A config or launcher that names no rule keeps the previous behaviour."""
+        self.assertIs(gen.DEFAULT_TEST_STATES_RULE, TestStatesRule.PLAN_ONLY)
+        self.assertIs(TestStatesRule.parse(None), TestStatesRule.PLAN_ONLY)
+
+    def test_a_problem_the_planner_never_solves_is_abandoned_with_its_states(self):
+        """Three planner calls, not one per walk; the random-walk states are kept."""
+        result, calls = _collect([5], TestStatesRule.MIN_DISTINCT, no_plan_walks="all")
+        self.assertEqual(len(calls), gen._ABANDON_AFTER_REPEATS + 1)
+        self.assertEqual(result.planner_failures, gen._ABANDON_AFTER_REPEATS + 1)
+        self.assertEqual(len(result.states), 5 * (gen._ABANDON_AFTER_REPEATS + 1))
+
+    def test_scattered_planner_failures_do_not_abandon(self):
+        result, calls = _collect([5], TestStatesRule.MIN_DISTINCT, no_plan_walks=(0, 1, 3, 4, 6))
+        self.assertEqual(len(calls), 34)
+        self.assertEqual(result.planner_failures, 5)
 
 
 class TestRuleParsing(unittest.TestCase):
@@ -163,11 +179,16 @@ class TestGenerationRecord:
         assert info["rule"] == "plan_only"
         assert (info["seed"], info["traj_len_min"], info["traj_len_max"], info["p_rnd"]) == (45, 4, 30, 0.2)
         assert info["num_trajectories_per_problem"] == 50
-        assert info["problems"]["p0.pddl"] == {"states": 2, "walks_attempted": 3, "walks_kept": 2}
+        assert info["problems"]["p0.pddl"] == {"states": 2, "walks_attempted": 3, "walks_kept": 2,
+                                               "planner_failures": 0}
         assert info["problems"]["p1.pddl"]["states"] == 0
 
     def test_the_default_rule_is_recorded_when_none_is_named(self, tmp_path: Path):
-        assert gen.recorded_rule(_generate(tmp_path, self.STATES)) is TestStatesRule.MIN_DISTINCT
+        assert gen.recorded_rule(_generate(tmp_path, self.STATES)) is TestStatesRule.PLAN_ONLY
+
+    def test_the_record_counts_planner_failures(self, tmp_path: Path):
+        info = gen.load_test_states_info(_generate(tmp_path, self.STATES))
+        assert info["problems"]["p0.pddl"]["planner_failures"] == 0
 
     def test_a_states_file_without_a_record_is_plan_only(self, tmp_path: Path):
         path = tmp_path / "test_states.json"
@@ -175,14 +196,18 @@ class TestGenerationRecord:
         assert gen.load_test_states_info(path) is None
         assert gen.recorded_rule(path) is TestStatesRule.PLAN_ONLY
 
-    def test_an_existing_file_under_another_rule_is_reused_with_a_warning(self, tmp_path: Path, caplog):
+    def test_an_existing_file_under_another_rule_is_refused(self, tmp_path: Path):
         path = tmp_path / "test_states.json"
         path.write_text(json.dumps(self.STATES))
-        with caplog.at_level(logging.WARNING, logger=gen.logger.name):
-            again = _generate(tmp_path, {"p0.pddl": [["(other)"]]}, rule="min_distinct")
-        assert json.loads(again.read_text()) == self.STATES
-        assert "plan_only" in caplog.text and "min_distinct" in caplog.text
+        with pytest.raises(ValueError, match="plan_only.*min_distinct"):
+            _generate(tmp_path, {"p0.pddl": [["(other)"]]}, rule="min_distinct")
+        assert json.loads(path.read_text()) == self.STATES
         assert gen.load_test_states_info(path) is None
+
+    def test_an_existing_file_without_a_record_is_reused_under_the_default(self, tmp_path: Path):
+        path = tmp_path / "test_states.json"
+        path.write_text(json.dumps(self.STATES))
+        assert json.loads(_generate(tmp_path, {"p0.pddl": [["(other)"]]}).read_text()) == self.STATES
 
     def test_an_existing_file_under_the_same_rule_is_reused_silently(self, tmp_path: Path, caplog):
         _generate(tmp_path, self.STATES, rule="min_distinct")

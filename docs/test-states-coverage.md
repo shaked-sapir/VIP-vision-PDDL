@@ -41,20 +41,32 @@ row 0.
 
 - **Generator rule** (`TestStatesRule`, `shared.test_states_rule` in a run
   config, `--test-states-rule` on `experiment_runner`):
-  - `min_distinct`, the new default: a walk that reaches its goal (or finds no
-    plan) continues with random state-changing actions until it has visited
-    `traj_len_min` = 5 distinct states, capped at `traj_len_max`. Every walk is
-    kept; no problem is abandoned. A walk that is long enough is not extended.
-  - `plan_only`: the previous behaviour, unchanged.
+  - `plan_only`: the previous behaviour, unchanged, and the code default. A
+    config or launcher that names no rule gets it.
+  - `min_distinct`: a walk that reaches its goal (or finds no plan) continues
+    with random state-changing actions until it has visited `traj_len_min` = 5
+    distinct states, capped at `traj_len_max`. Every walk is kept. A walk that
+    is long enough is not extended. A problem is abandoned only after three
+    consecutive walks in which the planner found no plan; the states those
+    walks visited are kept.
 - **Record**: `test_states.json` keeps AMLGym's literal format. Beside it
   `test_states_info.json` holds the rule, the seed, the walk parameters and,
   per problem, states, walks attempted and walks kept. A `test_states.json`
   without that file predates the rules and is `plan_only`.
-- **Existing files are never regenerated.** A fold whose `test_states.json` is
-  on disk keeps it whatever rule is requested, with a warning when the rules
-  differ. The configs of the existing symbolic sweeps (`run_config_large.yaml`,
-  `run_config_large_pilot.yaml`, `run_config_small_grid.yaml`) pin `plan_only`;
-  `run_config.yaml` and the image configs name `min_distinct`.
+- **Existing files are never regenerated, and rules are never mixed.** A fold
+  whose `test_states.json` was generated under another rule than the requested
+  one raises. The rule is recorded in `run_params.json` (a file without it
+  reads as `plan_only`), so resuming an experiment under another rule aborts.
+- **Configs that change behaviour**: `run_config.yaml`,
+  `run_config_small_image.yaml`, `run_config_small_image_n9.yaml` and
+  `run_config_large_image.yaml` name `min_distinct`, so a new experiment
+  launched from them gets the new rule (resuming an existing experiment from
+  them aborts on the mismatch). `run_config_large.yaml`,
+  `run_config_large_pilot.yaml` and `run_config_small_grid.yaml` name
+  `plan_only`, which is also what they got before. Every other config names no
+  rule and is unchanged. The key is forwarded by `benchmark_runner` (the
+  `scripts/cluster_large/` and `scripts/cluster_image/` launchers) and by
+  `scripts/cluster/make_manifest.py`.
 - **Reason**: a fold in which no test problem has a state is now
   `pred_undefined_reason: no_test_states`. `no_simulator` is left for the case
   where states exist and no simulator could be built.
@@ -62,7 +74,8 @@ row 0.
   `dashboard_config.yaml`. The builder's default when the key is absent is
   `zero`; the checked-in configs set `exclude` (decided 2026-12-04). Under either
   value a predictive learning curve that holds such folds is captioned with
-  their count. Rows written before the new reason are recognised by
+  their count. `exclude` is decided per row: only a row that is itself
+  undefined for want of test states is left out. Rows written before the new reason are recognised by
   `no_simulator` beside an empty `test_states.json`.
 
 ## States per test problem, before and after

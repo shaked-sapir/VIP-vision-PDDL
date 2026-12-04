@@ -321,6 +321,7 @@ def main(
             pisam_milp_configs,
         ) + [r.row_name(domain_ref_path) for r in (baselines or [])],
         "normalized": norm_trajs_dir is not None,
+        "test_states_rule": TestStatesRule.parse(test_states_rule).value,
         "data_source_type": type(data_source).__name__,
         **_gt_setup_params(data_source, pisam_milp_configs),
         "baseline_params": {
@@ -661,7 +662,7 @@ if __name__ == "__main__":
     parser.add_argument('--test-states-rule', type=str, default=None,
                         choices=[rule.value for rule in TestStatesRule],
                         help='How S_test treats a walk that reaches the goal early '
-                             '(default: the generator default, min_distinct)')
+                             '(default: plan_only)')
     parser.add_argument('--resume', action='store_true', default=False,
                         help='Skip fold instances that already completed (fold_result.json present)')
     parser.add_argument(
