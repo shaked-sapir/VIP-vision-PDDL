@@ -68,6 +68,7 @@ Status words: **Done**, **Ready to show** (can go to Roni for checking),
 | 1.5 | Four symbolic arms under init+final on the new corpora | Not started | Needs 1.4. Minutes per domain. |
 | 1.6 | Final table per domain: rates on interior frames, worst predicate, solve rates, simulated columns | Not started | Needs 1.5. |
 | 1.7 | Pre-check of gpt-5.4, GPT-5.6 Sol and GPT-5.6 Luna on the 331 pre-check frames, reasoning off | Done 2026-11-26 | Table below. Run through the OpenAI API (no AWS credentials on the laptop); old example rule, as the gpt-5.2 and Qwen pre-check. |
+| 1.8 | Same 331 frames with medium reasoning: gpt-5.2 and GPT-5.6 Luna | Done 2026-12-04 | Table below. For reference only: this round's VLM is Qwen3.8-27B with thinking on. With reasoning the API accepts only temperature 1, so answers are not deterministic; one run each. |
 
 Interim result of 1.1 (flip rate of the worst predicate):
 
@@ -101,7 +102,30 @@ Measured cost of the 331 frames at OpenAI prices (Bedrock in-Region prices are
 10% higher): gpt-5.4 $5.44, Sol $8.48, Luna $0.45. Seconds per call, four in
 flight: 2-6 (19 on npuzzle) for gpt-5.4, 2-4 (13) for Sol, 2-5 (17) for Luna.
 
-Output: `benchmark/data/<domain>/precheck__model=<model>__fs=shared__26-11-2026T*/`.
+Result of 1.8: the same frames with medium reasoning, beside the best
+no-reasoning model and Qwen with thinking on (earlier pre-check).
+
+| Domain | gpt-5.2, medium | GPT-5.6 Luna, medium | GPT-5.6 Sol, none | Qwen3.8-27B, thinking on |
+|---|---|---|---|---|
+| blocksworld | 0.0 / 0.1 | 0.0 / 0.3 | 0.0 / 0.0 | 0.0 / 0.3 |
+| depot | 0.0 / 1.6 | 0.0 / 2.5 | 0.0 / 1.8 | 0.0 / 2.1 |
+| gripper | 5.9 / 0.6 | 0.0 / 0.4 | 0.0 / 0.2 | 0.0 / 0.0 |
+| hanoi | 2.8 / 1.0 | 0.3 / 0.8 | 0.0 / 4.4 | 0.6 / 4.3 |
+| npuzzle | 0.0 / 0.1 | 0.0 / 0.5 | 0.0 / 0.0 | 0.0 / 0.0 |
+| Cost of the 331 frames | $8.71 | $0.52 | $8.48 | GPU time |
+| Classify-once on the large corpora, from these per-call costs | ~$810 | ~$58 | ~$980 | GPU time |
+| Seconds per call (npuzzle) | 7-24 (34) | 4-10 (19) | 2-4 (13) | 28-80 (131), shared card |
+
+Gripper, true `carry` facts read correctly of 46: gpt-5.2 medium 22 (22
+masked, 2 other hand), Luna medium 44 (2 other hand), Sol none 45, Qwen
+thinking on 46.
+
+Cost of reasoning per call: Luna x1.2 over its no-reasoning run on the same
+frames ($0.52 against $0.45). gpt-5.2 against its no-reasoning logs on other
+frames: x1.2 blocksworld and npuzzle, x2.0 depot and hanoi, x3.0 gripper.
+
+Output: `benchmark/data/<domain>/precheck__model=<model>__fs=shared__26-11-2026T*/`
+and `precheck_reason-medium__model=<model>__fs=shared__04-12-2026T*/`.
 Vendor blocks `openai_gpt54`, `openai_gpt56_sol`, `openai_gpt56_luna` in
 `config.yaml` (reasoning effort set to none; the 5.6 models default to medium).
 
@@ -281,6 +305,17 @@ are unreliable.
 - **2026-11-20** This tracker created.
 - **2026-11-26** Reasoning cost probed on 30 frames per model (4.6); about $2.70 spent.
   Vendor blocks for gpt-5.4, GPT-5.6 Sol and Luna (reasoning off and medium) added to the config.
+- **2026-12-04** Session results so far:
+  - Image repetition (`docs/image-repetition-stats.md`): 168,180 interior
+    frames, 17,342 distinct images; a cache saves 89.7% of the calls (56.8% in
+    npuzzle, 94.9-99.8% elsewhere). Earlier counts reproduced exactly.
+  - Object detection (`docs/object-detection-quality.md`): the classifier has
+    always been given the problem's true object list; the detector makes no
+    VLM call. Run for real with gpt-5.2 it is exact in four domains and misses
+    the fourth disc in 3 of 10 hanoi problems. Qwen numbers still to run.
+  - Classification cache: PR #9, off by default, tested with fake backends
+    only.
+  - Qwen throughput and the test-state fix: still running.
 - **2026-12-04** Setup fixed with Shaked (section at the top). Work split into
   sessions: image repetition statistics, object detection quality, Qwen
   throughput, classification cache, test-state generator fix, then the small
@@ -293,8 +328,19 @@ are unreliable.
   `skip_frames_of_gt_setup: init_final`, which leaves the two endpoint frames
   unclassified (their states are written fully masked; fold preparation
   replaces them with ground truth) and reports the usage row's rates on
-  interior frames. Tested with fake backends only; no VLM call was made.
-  Object detection still makes one call per problem.
+  interior frames; the setting is recorded in `corpus_variant.json`, and fold
+  preparation raises under a GT setup that does not give those frames. Tested
+  with fake backends only; no VLM call was made.
+- **2026-12-04** gpt-5.2 and GPT-5.6 Luna run with medium reasoning on the 331
+  frames (1.8), $9.23 on the OpenAI account. Reference only; the round's VLM
+  stays Qwen3.8-27B with thinking on.
+- **2026-12-04** Test-state generator fixed (`docs/test-states-coverage.md`):
+  short walks continue past the goal (`test_states_rule: min_distinct`, the
+  default for new folds), every test problem of the five small image corpora
+  now yields 8 or more states, a fold without states is `no_test_states`.
+  The dashboard configs set `no_test_states_folds: exclude` (decided the same
+  day; takes effect at the next rebuild). Open: re-scoring the existing image
+  results on new states.
 - **2026-11-26** Pre-check of gpt-5.4, GPT-5.6 Sol and GPT-5.6 Luna run (1.7),
   about $14.50 on the OpenAI account. Sol without reasoning is the only one
   that removes the gripper hand swap.

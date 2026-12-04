@@ -29,6 +29,7 @@ shared:
   conflict_group_strategy: largest
   fluent_branch_mode: single
   events_tracing: false
+  test_states_rule: min_distinct          # S_test rule: min_distinct (a walk continues past the goal to 5 distinct states) | plan_only (short walks dropped; pre-2026-12 files)
   normalize: false                        # cells read training/image_trajectories/ as it is
   resume: true
   algorithms: [pisam_milp_loop, pisam, rosame_24, rosame_milp_24]
