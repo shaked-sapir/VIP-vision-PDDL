@@ -323,6 +323,13 @@ are unreliable.
 - **2026-12-04** gpt-5.2 and GPT-5.6 Luna run with medium reasoning on the 331
   frames (1.8), $9.23 on the OpenAI account. Reference only; the round's VLM
   stays Qwen3.8-27B with thinking on.
+- **2026-12-04** Test-state generator fixed (`docs/test-states-coverage.md`):
+  short walks continue past the goal (`test_states_rule: min_distinct`, the
+  default for new folds), every test problem of the five small image corpora
+  now yields 8 or more states, a fold without states is `no_test_states`.
+  The dashboard configs set `no_test_states_folds: exclude` (decided the same
+  day; takes effect at the next rebuild). Open: re-scoring the existing image
+  results on new states.
 - **2026-11-26** Pre-check of gpt-5.4, GPT-5.6 Sol and GPT-5.6 Luna run (1.7),
   about $14.50 on the OpenAI account. Sol without reasoning is the only one
   that removes the gripper hand swap.

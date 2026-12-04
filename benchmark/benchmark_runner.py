@@ -306,6 +306,7 @@ _PASSTHROUGH_KEYS = {
     "max_search_nodes", "search_mode", "node_choosing_strategy",
     "conflict_group_strategy", "fluent_branch_mode",
     "normalize", "force_normalize", "events_tracing", "resume",
+    "test_states_rule",
 }
 
 # Shared-config keys forwarded to the BASELINE RUNNERS rather than to main().

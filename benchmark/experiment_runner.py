@@ -35,6 +35,7 @@ from benchmark.evaluation.correlation_analysis import aggregate_correlation_tabl
 from benchmark.experiment_running_helpers.data_source import DataSource, ImageDataSource, SimulatedDataSource
 from benchmark.experiment_running_helpers.normalize import normalize_experiment_data
 from benchmark.experiment_running_helpers.run_fold import run_single_fold
+from benchmark.evaluation.test_states_generator import TestStatesRule
 from benchmark.experiment_running_helpers.resume import (
     fold_instance_dir,
     run_params_conflicts,
@@ -186,6 +187,7 @@ def main(
     events_tracing: bool = False,
     resume: bool = False,
     skipped_baselines: Optional[dict] = None,
+    test_states_rule: Optional[str] = None,
 ):
     """Run benchmark experiments on a single domain.
 
@@ -217,6 +219,8 @@ def main(
         skipped_baselines: ``{baseline name: reason}`` for the arms the
             regime gate kept out of this cell; recorded in run_params.json so
             the manifest says which arms were absent on purpose.
+        test_states_rule: The S_test rule (``TestStatesRule`` value) for folds
+            whose test states are not on disk yet; ``None`` is the generator's default.
     """
     if num_trajectories_list is None:
         num_trajectories_list = [3, 4, 5, 6, 7, 8]
@@ -317,6 +321,7 @@ def main(
             pisam_milp_configs,
         ) + [r.row_name(domain_ref_path) for r in (baselines or [])],
         "normalized": norm_trajs_dir is not None,
+        "test_states_rule": TestStatesRule.parse(test_states_rule).value,
         "data_source_type": type(data_source).__name__,
         **_gt_setup_params(data_source, pisam_milp_configs),
         "baseline_params": {
@@ -461,6 +466,7 @@ def main(
                         run_pisam_milp_loop=run_pisam_milp_loop,
                         pisam_milp_configs=pisam_milp_configs,
                         events_tracing=events_tracing,
+                        test_states_rule=test_states_rule,
                     )
                     future = executor.submit(run_single_fold, **fold_kwargs)
                     futures.append(future)
@@ -653,6 +659,10 @@ if __name__ == "__main__":
     # ── Tracing & baselines ──────────────────────────────────────────────
     parser.add_argument('--events-tracing', action='store_true', default=False,
                         help='Enable per-node event tracing during denoising')
+    parser.add_argument('--test-states-rule', type=str, default=None,
+                        choices=[rule.value for rule in TestStatesRule],
+                        help='How S_test treats a walk that reaches the goal early '
+                             '(default: plan_only)')
     parser.add_argument('--resume', action='store_true', default=False,
                         help='Skip fold instances that already completed (fold_result.json present)')
     parser.add_argument(
@@ -778,4 +788,5 @@ if __name__ == "__main__":
         events_tracing=args.events_tracing,
         resume=args.resume,
         skipped_baselines=skipped_baselines,
+        test_states_rule=args.test_states_rule,
     )

@@ -62,11 +62,20 @@ from benchmark.evaluation.cfm.cfm_quality_analysis import (
     _apply_axis_scaling,
     _BOUNDED_METRICS,
 )
+from benchmark.backfill_common import find_test_states
+from benchmark.evaluation.predictive_metrics import NO_SIMULATOR, NO_TEST_STATES
 from benchmark.experiment_running_helpers.fold_corruption import read_fold_corruption
+from src.utils.atomic_json import read_json_or_none
 
 # Error band drawn around the mean in trend plots (see compute_padded_trend_band).
 # Overridden by the ``error_band`` key in dashboard_config.yaml.
 DEFAULT_ERROR_BAND = "std"
+
+# What a fold without any test state does to the predictive series: scored 0
+# like every other undefined row, or left out of the fold values. Overridden by
+# the ``no_test_states_folds`` key in dashboard_config.yaml.
+NO_TEST_STATES_POLICIES = ("zero", "exclude")
+DEFAULT_NO_TEST_STATES_POLICY = "zero"
 
 
 def instance_counts(instance_dirs: List[Path]) -> List[int]:
@@ -224,15 +233,54 @@ def _undefined_as_zero(row: dict, metric_keys: List[str]) -> Dict[str, float]:
     }
 
 
-def _baseline_rows(instance_dir: Path, metric_keys: List[str]) -> Dict[str, Dict[str, float]]:
-    """Per baseline algorithm: its metric values from fold_result.json."""
+def _fold_rows(instance_dir: Path) -> List[dict]:
+    """The rows of an instance's fold_result.json; empty when absent or unreadable."""
     marker = instance_dir / "fold_result.json"
     if not marker.exists():
-        return {}
+        return []
     try:
-        rows = json.loads(marker.read_text())
+        return json.loads(marker.read_text())
     except json.JSONDecodeError:
-        return {}
+        return []
+
+
+def _test_states_file_is_empty(instance_dir: Path) -> bool:
+    """True when the instance's fold has a test_states.json holding no state."""
+    path = find_test_states(instance_dir)
+    states = read_json_or_none(path) if path is not None else None
+    return isinstance(states, dict) and not any(states.values())
+
+
+def row_lacks_test_states(row: dict, states_file_empty: bool) -> bool:
+    """True when this row's predictive metrics are undefined for want of test states.
+
+    Either the row says so (``no_test_states``), or it recorded ``no_simulator``
+    while the fold's test_states.json is empty, which is how a row written
+    before the ``no_test_states`` reason reports the same fold.
+    """
+    reason = row.get("pred_undefined_reason")
+    return reason == NO_TEST_STATES or (reason == NO_SIMULATOR and states_file_empty)
+
+
+def instance_lacks_test_states(instance_dir: Path) -> bool:
+    """True when any row of the instance is undefined for want of test states."""
+    rows = _fold_rows(instance_dir)
+    if not any(row.get("pred_undefined_reason") in (NO_TEST_STATES, NO_SIMULATOR) for row in rows):
+        return False
+    empty = _test_states_file_is_empty(instance_dir)
+    return any(row_lacks_test_states(row, empty) for row in rows)
+
+
+def _baseline_rows(instance_dir: Path, metric_keys: List[str],
+                   exclude_no_test_states: bool = False) -> Dict[str, Dict[str, float]]:
+    """Per baseline algorithm: its metric values from fold_result.json.
+
+    An undefined predictive metric is scored 0. With ``exclude_no_test_states``
+    a row that is undefined for want of test states is the exception: its
+    predictive metrics are left out. The decision is per row.
+    """
+    rows = _fold_rows(instance_dir)
+    states_file_empty = exclude_no_test_states and _test_states_file_is_empty(instance_dir)
     out: Dict[str, Dict[str, float]] = {}
     for row in rows:
         alg = row.get("algorithm")
@@ -244,21 +292,29 @@ def _baseline_rows(instance_dir: Path, metric_keys: List[str]) -> Dict[str, Dict
             # found no CFM, which would mix failures into the series.
             continue
         vals = {k: row[k] for k in metric_keys if _finite(row.get(k))}
-        vals.update(_undefined_as_zero(row, metric_keys))
+        if not (exclude_no_test_states and row_lacks_test_states(row, states_file_empty)):
+            vals.update(_undefined_as_zero(row, metric_keys))
         if vals:
             out[alg] = vals
     return out
 
 
-def cell_learning_curves(testing_dir: Path, metric_keys: List[str]) -> Dict:
+def cell_learning_curves(testing_dir: Path, metric_keys: List[str],
+                         no_test_states_policy: str = DEFAULT_NO_TEST_STATES_POLICY) -> Dict:
     """Assemble per-algorithm learning-curve data for one experiment cell.
 
     Returns ``{"ntrajs": [...], "algs": {alg: {metric: {ntraj: [fold values]}}}}``
     where fold values are the raw per-fold metric values at that trajectory
     count (aggregation — mean/band — happens client-side in the dashboard).
+
+    When some instance's fold has no test states the result also carries
+    ``"no_test_states": {"policy": ..., "folds": {ntraj: count}}``. Under
+    ``"zero"`` the rows undefined for want of test states are fold values of 0;
+    under ``"exclude"`` those rows, and only those, are left out.
     """
     series: Dict[str, Dict[str, Dict[int, List[float]]]] = {}
     ntrajs: set = set()
+    stateless: Dict[int, int] = {}
 
     def _add(alg: str, ntraj: int, vals: Dict[str, float]) -> None:
         for key, v in vals.items():
@@ -272,15 +328,34 @@ def cell_learning_curves(testing_dir: Path, metric_keys: List[str]) -> Dict:
         ntrajs.add(ntraj)
         for alg, vals in _cfm_last_and_best(inst, metric_keys).items():
             _add(alg, ntraj, vals)
-        for alg, vals in _baseline_rows(inst, metric_keys).items():
+        if instance_lacks_test_states(inst):
+            stateless[ntraj] = stateless.get(ntraj, 0) + 1
+        exclude = no_test_states_policy == "exclude"
+        for alg, vals in _baseline_rows(inst, metric_keys, exclude_no_test_states=exclude).items():
             _add(alg, ntraj, vals)
 
-    return {
+    curves = {
         "ntrajs": sorted(ntrajs),
         "algs": {alg: {k: {str(t): v for t, v in per.items()}
                        for k, per in metrics.items()}
                  for alg, metrics in series.items()},
     }
+    if stateless:
+        curves["no_test_states"] = {
+            "policy": no_test_states_policy,
+            "folds": {str(t): n for t, n in sorted(stateless.items())},
+        }
+    return curves
+
+
+def no_test_states_policy(cfg: dict) -> str:
+    """The config's ``no_test_states_folds`` policy; raises on an unknown value."""
+    policy = cfg.get("no_test_states_folds", DEFAULT_NO_TEST_STATES_POLICY)
+    if policy not in NO_TEST_STATES_POLICIES:
+        raise ValueError(
+            f"dashboard_config.yaml: unknown no_test_states_folds '{policy}'. "
+            f"Available: {', '.join(NO_TEST_STATES_POLICIES)}")
+    return policy
 
 
 def metric_stats(instance_dirs: List[Path], key: str) -> Optional[Dict[str, float]]:
@@ -584,7 +659,8 @@ def build_sim_data(cfg: dict, root: Path, out_dir: Path, metrics: List[dict],
                 "masked": fl.get("masked"), "flipped": fl.get("flipped"),
                 "n": instance_counts(instance_dirs),
                 "n_anch": anchored_instance_counts(instance_dirs),
-                "curves": cell_learning_curves(cell / "testing", [mk["key"] for mk in metrics]),
+                "curves": cell_learning_curves(cell / "testing", [mk["key"] for mk in metrics],
+                                               no_test_states_policy(cfg)),
             }
 
     return {
@@ -725,7 +801,8 @@ def build_image_data(cfg: dict, root: Path, out_dir: Path, metrics: List[dict],
                 for mk in metrics if (cfmq / f'{mk["key"]}_trend.png').exists()}
         corruption = image_corruption_summary(instance_dirs)
         out[domain] = {"stats": stats, "pngs": pngs, "n": instance_counts(instance_dirs),
-                       "curves": cell_learning_curves(testing, [mk["key"] for mk in metrics]),
+                       "curves": cell_learning_curves(testing, [mk["key"] for mk in metrics],
+                                                      no_test_states_policy(cfg)),
                        "corruption": corruption}
         measured = f"{corruption['n_instances']}/{len(instance_dirs)} folds measured" if corruption \
             else "no realised rates recorded (run backfill_realised_corruption)"
@@ -744,6 +821,7 @@ def build(config_path: Path, regen: bool, refresh: bool,
             f"dashboard_config.yaml: unknown error_band '{band}'. "
             f"Available: {', '.join(ERROR_BANDS)}")
     print(f"Error band: {band}")
+    print(f"Folds without test states: {no_test_states_policy(cfg)}")
     root = (_PROJECT_ROOT / cfg["results_root"]).resolve()
     out_html = (_PROJECT_ROOT / cfg["output_html"]).resolve()
     out_dir = out_html.parent
@@ -1085,7 +1163,15 @@ function curveSVG(cv){
   for(const p of pts)s+=`<circle cx="${X(p.t)}" cy="${Y(p.q[0])}" r="2.2" fill="${st.c}"/>`;
   s+=`</g>`;
  });
- return s+"</svg>";}
+ return s+"</svg>"+noStatesCap(cv,mk);}
+// A fold whose test problems produced no test state has undefined predictive
+// metrics for every arm; the caption says how many such folds a curve holds
+// and whether they are in it as 0 or left out (no_test_states_folds).
+function noStatesCap(cv,mk){
+ const ns=cv.no_test_states;
+ if(!ns||!mk.startsWith("pred_"))return "";
+ const n=Math.max(...Object.values(ns.folds));
+ return `<div class="ncap" style="color:#d9a441;">${n} fold${n>1?"s":""} without test states: ${ns.policy==="exclude"?"left out of the mean":"scored 0"}</div>`;}
 
 function hlAlg(a,on){
  document.querySelectorAll("svg g.trend").forEach(g=>{

@@ -140,8 +140,13 @@ per-fact breakdown on all nine problems has not been computed.
    problem whose walks stay short is abandoned with no states. The test
    problems of these three corpora have short plans.
 
-   To settle: decide how a fold without test states is shown (left out of the
-   mean, or kept as 0), and whether the generator should keep short walks or
-   extend them, so that every test problem contributes states.
+   Confirmed and fixed in the code on 2026-12-04
+   (`docs/test-states-coverage.md`): the generator's new default rule
+   continues a short walk past its goal, every test problem then has at least
+   8 states, and a fold without states is recorded `no_test_states`. The
+   dashboard configs leave such a fold out of the mean
+   (`no_test_states_folds: exclude`, decided 2026-12-04) and caption the curve
+   with its count. Still to settle: whether the existing image results are
+   re-scored on regenerated states.
 3. **The Qwen per-fact breakdown covers five of the nine gripper problems.**
 4. **The counting script is not in the repository.**
