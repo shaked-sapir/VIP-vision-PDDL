@@ -71,3 +71,125 @@ in each: `qwen3.8-27b`, reasoning `on`, example protocol `shared`.
 | npuzzle | 10 | 83 | 7 to 11 | 32 | yes | no | no |
 
 Blocksworld `problem1` has 2 frames, so it has no interior frame.
+
+## Phase 2: classification (cluster)
+
+- Commit `9fb0cc681` deployed with `deploy_image_experiments.sh` to
+  `bgu:projects/VIP-small10` (17:24 to 17:45; the archive extraction on the
+  shared file system took about 15 minutes). `config.yaml` taken from
+  `projects/VIP-qwen-tp`. The deploy script leaves out the frames of
+  unclassified problems, so the five corpora were then copied whole with
+  `rsync`. Verified on the cluster: 10 problems and 67 / 94 / 83 / 99 / 130
+  frames (blocksworld / hanoi / npuzzle / depot / gripper).
+- The running thinking-on server (job 25129757, another session's) was in
+  use by `vip-throughput` (job 25129790), whose remaining levels take hours.
+  No request was sent to it. An own server was submitted instead with the
+  same launch settings: job 25130167 (`vip-vlm-small10`), `Qwen/Qwen3.8-27B-FP8`
+  served as `qwen3.8-27b-think`, `--reasoning-parser qwen3`, port 8002,
+  `rtx_6000`, partition `gpu`.
+- Classification array 25130191 (`classify_corpus.sbatch`, one CPU task per
+  domain, vendor `vllm_think`, 12 frames of a problem in flight) submitted at
+  17:46; each task waits for the server.
+- The own server started at 17:39 on `cs-6000-03` (queued 22 minutes) and
+  answered at about 17:50. The five tasks ended between 17:55 and 18:27
+  (blocksworld 25 min, gripper 32, depot 38, hanoi 46, npuzzle 57, waiting
+  for the server included). 50 of 50 problems classified, no failed row, no
+  unparsed reply. The server job was cancelled at 18:28.
+
+### Rates on interior frames (done 2026-12-04)
+
+`python -m benchmark.image_interior_rates --domain <d> --data-dir <corpus>`
+compares each problem's inferred `.trajectory` + `.masking_info` (the VLM's
+raw output, before fold preparation) with `gt_trajectories/`. Interior frames
+are frames 1..T-1. The full per-predicate report is
+`<corpus>/interior_rates.json`.
+
+| Domain | Interior frames | Atoms | Mask | Flip | Worst predicate (flip rate; false positives / false negatives) | Endpoint frames: mask / flip |
+|---|---|---|---|---|---|---|
+| blocksworld | 47 | 1591 | 0.00% | 0.13% | `on` (0.22%; 0 / 2) | 0.00% / 0.31% |
+| depot | 79 | 4108 | 0.00% | 2.78% | `clear` (8.48%; 64 / 3) | 0.00% / 0.10% |
+| gripper | 110 | 3080 | 0.00% | 0.00% | none (no flips) | 0.00% / 0.00% |
+| hanoi | 74 | 4662 | 0.00% | 0.82% | `clear-disc` (2.36%; 4 / 3) | 0.00% / 0.63% |
+| npuzzle | 63 | 10206 | 0.00% | 0.15% | `neighbor` (0.29%; 13 / 2) | 0.00% / 0.00% |
+
+- Nothing is masked in any domain: the model never answered "uncertain".
+- Gripper: 92 of 92 true `carry` facts on interior frames read correctly
+  (no true `carry` fact exists on an endpoint frame), and no `carry` false
+  positive among 1320 `carry` atoms.
+- Depot, the other predicates with flips: `in-truck` 8.44% (0 / 20: 20 of 90
+  true facts read false), `on` 3.66% (26 / 0), `at` 0.21% (1 / 0).
+- Hanoi, every predicate: `clear-disc` 2.36%, `on-disc` 0.93%, `on-peg`
+  0.90%, `smaller-peg` 0.68%, `smaller-disc` 0.51%. The earlier pre-check
+  (other frames, broken example turn) measured 4.3% on all frames.
+- Npuzzle: only the static `neighbor` has flips.
+
+Usage (`<corpus>/inference_usage.jsonl`; one call per frame, no retries, no
+prompt-cache hits reported by the server):
+
+| Domain | Frames = calls | Prompt tokens | Completion tokens | Seconds per call | Sum of per-problem wall time |
+|---|---|---|---|---|---|
+| blocksworld | 67 | 92,027 | 56,279 | 65 | 12.5 min |
+| depot | 99 | 249,777 | 193,740 | 113 | 25.9 min |
+| gripper | 130 | 271,830 | 149,871 | 76 | 20.1 min |
+| hanoi | 94 | 260,568 | 232,866 | 131 | 34.1 min |
+| npuzzle | 83 | 305,523 | 359,974 | 203 | 44.3 min |
+
+Seconds per call are with the five domains sharing one card, up to 60 calls
+in flight against 32 server sequences; they are not a throughput measurement.
+All 473 frames took about 37 minutes of one RTX 6000 Ada.
+
+## Phase 3: arms (cluster)
+
+### Folds
+
+`freeze_folds.sbatch benchmark/run_config_small_image_qwen.yaml <domain>`
+(`--test-states`), one job per domain, each started when that domain's
+classification had ended: jobs 25130641 (blocksworld and gripper, 18.5 min),
+25130788 (depot, 11 min), 25130882 (hanoi, 4 min), 25130908 (npuzzle, 1 min).
+Each domain: 5 Monte Carlo folds (8 training / 2 test problems), training
+sizes 3 to 8, 30 cells, `gt_setup: init_final` (prepared files list states 0
+and T in `.gt_indices`). Frozen tree on the cluster:
+`projects/VIP-small10/benchmark/running_results_image_src/`.
+
+Test states per fold (predictive metrics are scored on them):
+
+| Domain | fold 0 | fold 1 | fold 2 | fold 3 | fold 4 |
+|---|---|---|---|---|---|
+| blocksworld | 19 | 25 | 19 | 33 | 20 |
+| depot | 108 | 136 | 138 | 115 | 137 |
+| gripper | 350 | 284 | 199 | 148 | 216 |
+| hanoi | 3 | 10 | 15 | 15 | 13 |
+| npuzzle | 6 | 0 | 4 | 6 | 5 |
+
+Npuzzle fold 1 has no test state, so the predictive metrics of its 6 cells
+are undefined for every arm (`pred_undefined_reason: no_simulator`). Hanoi
+and npuzzle have few test states in every fold. The generator was not
+changed here.
+
+### Symbolic arms (done 2026-12-04)
+
+`symbolic_fold.sbatch`, one array of 5 fold tasks per domain: jobs 25130878
+(blocksworld), 25130879 (gripper), 25130909 (depot), 25130921 (hanoi),
+25130930 (npuzzle). 25 of 25 tasks completed with exit code 0, 6 cells each,
+2 to 7 minutes per task. Rows: `PISAM`, `PISAM_MILP_LOOP__gt=all_gt_states__schema=pre_and_add`,
+`ROSAME_24`, `ROSAME_MILP_24` (records `gt_setup: init_final`, `goal_mode: gt`),
+120 rows per domain, all scored with predictive metrics on the cluster.
+Pulled to `benchmark/running_results/<domain>/<experiment>/`.
+
+### Pixel arms
+
+`pixel_fold.sbatch` with `VIP_PX_BASELINES="rosame_i_26 rosame_i_milp_26"`,
+`VIP_PX_ARGS="--epochs 5000 --budget-mode fixed --learn-timeout 600 --resize native"`,
+one array of 5 fold tasks per domain, each with its own out root
+`benchmark/running_results_small10_pixel26_<domain>`:
+
+| Domain | Job | GPU constraint |
+|---|---|---|
+| blocksworld | 25130880 | `rtx_6000` (48 GB) |
+| hanoi | 25130922 | `rtx_6000` |
+| npuzzle | 25130931 | `rtx_6000` |
+| depot | 25130910 | `rtx_pro_6000` (96 GB), `--mem 48G` |
+| gripper | 25130881 | `rtx_pro_6000`, `--mem 48G` |
+
+GPU choice from the peaks logged by the earlier native-size runs of the 26
+arms: blocksworld 21 GB, hanoi 14 GB, depot 34 to 54 GB, gripper 52 to 65 GB.
