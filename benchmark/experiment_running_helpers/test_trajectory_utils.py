@@ -148,3 +148,31 @@ def test_a_setup_other_than_init_refuses_a_gt_rate(problem_dir: Path) -> None:
     with pytest.raises(ValueError, match="gt_rate 0 only"):
         pregenerate_all_gt_frame_axiom_files(
             [problem_dir], DOMAIN, [0, 25], "after_gt_only", gt_setup=GtSetup.INIT_FINAL)
+
+
+class TestUnclassifiedEndpointFrames:
+    """Fold preparation refuses a pool whose unclassified frames the setup does not give."""
+
+    @staticmethod
+    def _skip(problem_dir: Path, setup: str) -> None:
+        from src.utils.corpus_layout import corpus_root
+        from src.utils.corpus_variant import write_unclassified_gt_setup
+
+        write_unclassified_gt_setup(corpus_root(problem_dir), GtSetup.parse(setup))
+
+    @pytest.mark.parametrize("run_setup", [GtSetup.INIT, GtSetup.FINAL, GtSetup.NONE])
+    def test_a_setup_that_does_not_give_the_skipped_frames_raises(self, problem_dir: Path, run_setup) -> None:
+        self._skip(problem_dir, "init_final")
+        with pytest.raises(ValueError, match="left unclassified"):
+            pregenerate_all_gt_frame_axiom_files([problem_dir], DOMAIN, [0], "after_gt_only", gt_setup=run_setup)
+        assert not list(problem_dir.glob("*_gtrate0_frame_axioms.trajectory"))
+
+    def test_the_setup_that_gives_them_prepares(self, problem_dir: Path) -> None:
+        self._skip(problem_dir, "init_final")
+        pregenerate_all_gt_frame_axiom_files(
+            [problem_dir], DOMAIN, [0], "after_gt_only", gt_setup=GtSetup.INIT_FINAL)
+        assert (problem_dir / f"{NAME}_gtrate0_frame_axioms.trajectory").exists()
+
+    def test_a_pool_with_no_record_prepares_under_any_setup(self, problem_dir: Path) -> None:
+        pregenerate_all_gt_frame_axiom_files([problem_dir], DOMAIN, [0], "after_gt_only", gt_setup=GtSetup.NONE)
+        assert (problem_dir / f"{NAME}_gtrate0_frame_axioms.trajectory").exists()

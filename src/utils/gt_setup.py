@@ -49,6 +49,10 @@ class GtSetup(Enum):
             indices.add(num_states - 1)
         return indices
 
+    def covers(self, other: "GtSetup") -> bool:
+        """Whether this setup gives every endpoint state ``other`` gives."""
+        return (self.gives_init or not other.gives_init) and (self.gives_final or not other.gives_final)
+
     @property
     def name_suffix(self) -> str:
         """The experiment-name and corpus-name suffix; empty for ``init``."""

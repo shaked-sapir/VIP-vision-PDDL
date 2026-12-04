@@ -21,6 +21,10 @@ from src.utils.gt_setup import GtSetup
 CORPUS_VARIANT_FILE = "corpus_variant.json"
 EXPERIMENT_VARIANT_FILE = "experiment_variant.json"
 
+#: Key of ``corpus_variant.json`` naming the GT setup whose endpoint frames were not classified.
+UNCLASSIFIED_GT_SETUP_KEY = "unclassified_gt_setup"
+_AXIS_KEYS = ("vlm_model", "reasoning", "example_protocol")
+
 REASONING_OFF = "off"
 REASONING_ON = "on"
 
@@ -102,11 +106,13 @@ def reasoning_of(request_extras: Mapping[str, Any]) -> str:
 def read_corpus_variant(corpus: Path) -> Optional[CorpusVariant]:
     """The corpus's recorded variant, or ``None`` when it has none."""
     raw = read_json_or_none(Path(corpus) / CORPUS_VARIANT_FILE)
-    return CorpusVariant.from_dict(raw) if raw else None
+    if not raw or not any(key in raw for key in _AXIS_KEYS):
+        return None
+    return CorpusVariant.from_dict(raw)
 
 
 def write_corpus_variant(corpus: Path, variant: CorpusVariant) -> None:
-    """Record ``variant`` in the corpus root.
+    """Record ``variant`` in the corpus root; other keys of the file are kept.
 
     Raises:
         ValueError: if the corpus already records a different variant.
@@ -117,7 +123,21 @@ def write_corpus_variant(corpus: Path, variant: CorpusVariant) -> None:
             f"{corpus} was classified as {recorded.as_dict()} and "
             f"{variant.as_dict()} was asked for; a corpus holds one variant"
         )
-    write_json_atomic(Path(corpus) / CORPUS_VARIANT_FILE, variant.as_dict())
+    path = Path(corpus) / CORPUS_VARIANT_FILE
+    write_json_atomic(path, {**(read_json_or_none(path) or {}), **variant.as_dict()})
+
+
+def read_unclassified_gt_setup(corpus: Path) -> Optional[GtSetup]:
+    """The GT setup whose endpoint frames the corpus's pool left unclassified, or ``None`` when unrecorded."""
+    raw = read_json_or_none(Path(corpus) / CORPUS_VARIANT_FILE) or {}
+    value = raw.get(UNCLASSIFIED_GT_SETUP_KEY)
+    return GtSetup.parse(value) if value is not None else None
+
+
+def write_unclassified_gt_setup(corpus: Path, setup: GtSetup) -> None:
+    """Record the GT setup whose endpoint frames are not classified; other keys of the file are kept."""
+    path = Path(corpus) / CORPUS_VARIANT_FILE
+    write_json_atomic(path, {**(read_json_or_none(path) or {}), UNCLASSIFIED_GT_SETUP_KEY: setup.value})
 
 
 def experiment_variant(corpus: Path, gt_setup: GtSetup) -> Optional[Dict[str, str]]:

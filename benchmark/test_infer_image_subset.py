@@ -118,3 +118,119 @@ def test_usage_log_round_trips(tmp_path: Path) -> None:
     for row in ROWS:
         append_usage(log, row)
     assert read_usage(log) == ROWS
+
+
+def test_cache_usage_is_empty_without_a_cache_and_read_from_the_classifier_with_one() -> None:
+    from benchmark.infer_image_subset import classification_cache_usage
+
+    usage = {"classification_cache_hits": 7, "classification_cache_misses": 3}
+    assert classification_cache_usage(SimpleNamespace(fluent_classifier=SimpleNamespace())) == {}
+    assert classification_cache_usage(
+        SimpleNamespace(fluent_classifier=SimpleNamespace(cache_usage=lambda: usage))) == usage
+
+
+def test_summary_totals_cache_hits_and_misses_apart_from_calls() -> None:
+    rows = [
+        {**ROWS[0], "classification_cache_hits": 6, "classification_cache_misses": 4},
+        {**ROWS[0], "problem": "c", "classification_cache_hits": 10, "classification_cache_misses": 0},
+    ]
+    summary = summarise(rows)
+
+    assert summary["classification_cache_hits"] == 16
+    assert summary["classification_cache_misses"] == 4
+    assert summary["calls"] == 20
+    assert "classification_cache_hits" not in summarise(ROWS)
+
+
+class TestInferenceOptions:
+    def test_an_absent_block_is_both_options_off(self) -> None:
+        from benchmark.data_generator import InferenceOptions
+        from src.utils.gt_setup import GtSetup
+
+        options = InferenceOptions.from_config({})
+        assert options == InferenceOptions(False, GtSetup.NONE)
+        assert options.cache_dir(Path("anywhere")) is None
+
+    def test_the_block_switches_both_on(self, tmp_path: Path) -> None:
+        from benchmark.data_generator import InferenceOptions
+        from src.utils.gt_setup import GtSetup
+
+        options = InferenceOptions.from_config({"image_inference": {
+            "classification_cache": True, "skip_frames_of_gt_setup": "init_final"}})
+        problem_dir = tmp_path / "corpus" / "training" / "image_trajectories" / "problem3"
+
+        assert options.unclassified_gt_setup is GtSetup.INIT_FINAL
+        assert options.cache_dir(problem_dir) == tmp_path / "corpus" / "classification_cache"
+
+    def test_a_cache_outside_a_corpus_is_an_error(self, tmp_path: Path) -> None:
+        from benchmark.data_generator import InferenceOptions
+
+        with pytest.raises(ValueError):
+            InferenceOptions(classification_cache=True).cache_dir(tmp_path / "loose" / "problem0")
+
+    def test_an_unknown_setup_is_an_error(self) -> None:
+        from benchmark.data_generator import InferenceOptions
+
+        with pytest.raises(ValueError, match="unknown gt_setup"):
+            InferenceOptions.from_config({"image_inference": {"skip_frames_of_gt_setup": "both"}})
+
+
+class TestUnclassifiedSetupRecord:
+    """A pool holds one skip-endpoint-frames setting."""
+
+    @staticmethod
+    def _corpus(tmp_path: Path, inferred: int = 0) -> tuple:
+        from src.utils.corpus_layout import IMAGE_POOL_SUBPATH
+
+        corpus = tmp_path / "corpus"
+        dirs = []
+        for index in range(3):
+            folder = corpus / IMAGE_POOL_SUBPATH / f"problem{index}"
+            folder.mkdir(parents=True)
+            if index < inferred:
+                (folder / f"problem{index}.trajectory").write_text("")
+                (folder / f"problem{index}.masking_info").write_text("")
+            dirs.append(folder)
+        return corpus, dirs
+
+    def test_a_fresh_pool_records_the_setting_and_resumes_under_it(self, tmp_path: Path) -> None:
+        from benchmark.data_generator import record_unclassified_setup
+        from src.utils.corpus_variant import read_unclassified_gt_setup
+        from src.utils.gt_setup import GtSetup
+
+        corpus, dirs = self._corpus(tmp_path)
+        record_unclassified_setup(corpus, dirs, GtSetup.INIT_FINAL)
+        record_unclassified_setup(corpus, dirs, GtSetup.INIT_FINAL)
+        assert read_unclassified_gt_setup(corpus) is GtSetup.INIT_FINAL
+
+    @pytest.mark.parametrize("resumed_as", ["none", "init"])
+    def test_resuming_a_skipped_pool_under_another_setting_raises(self, tmp_path: Path, resumed_as) -> None:
+        from benchmark.data_generator import record_unclassified_setup
+        from src.utils.gt_setup import GtSetup
+
+        corpus, dirs = self._corpus(tmp_path)
+        record_unclassified_setup(corpus, dirs, GtSetup.INIT_FINAL)
+        with pytest.raises(ValueError, match="a pool holds one setting"):
+            record_unclassified_setup(corpus, dirs, GtSetup.parse(resumed_as))
+
+    def test_a_pool_inferred_without_a_record_cannot_start_skipping(self, tmp_path: Path) -> None:
+        from benchmark.data_generator import record_unclassified_setup
+        from src.utils.corpus_variant import read_unclassified_gt_setup
+        from src.utils.gt_setup import GtSetup
+
+        corpus, dirs = self._corpus(tmp_path, inferred=1)
+        with pytest.raises(ValueError, match="'none' and 'init_final'"):
+            record_unclassified_setup(corpus, dirs, GtSetup.INIT_FINAL)
+        record_unclassified_setup(corpus, dirs, GtSetup.NONE)
+        assert read_unclassified_gt_setup(corpus) is None
+
+    def test_the_options_carry_the_claim_timeout(self, tmp_path: Path) -> None:
+        from benchmark.data_generator import InferenceOptions
+
+        options = InferenceOptions.from_config({"image_inference": {
+            "classification_cache": True, "classification_cache_claim_timeout_seconds": 120}})
+        cache = options.cache(self._corpus(tmp_path)[1][0])
+
+        assert cache.claim_timeout_seconds == 120 and cache.root == tmp_path / "corpus" / "classification_cache"
+        assert InferenceOptions.from_config({}).claim_timeout_seconds == 600
+        assert InferenceOptions.from_config({}).cache(tmp_path) is None

@@ -7,6 +7,8 @@ import shutil
 from pathlib import Path
 from typing import List, Set, Tuple
 
+from src.utils.corpus_layout import corpus_root
+from src.utils.corpus_variant import read_unclassified_gt_setup
 from src.utils.gt_setup import GtSetup
 from src.utils.pddl import inject_gt_states_by_percentage, propagate_frame_axioms_selective
 from src.utils.pddl_trajectory import inject_gt_endpoint_states
@@ -37,6 +39,25 @@ def _check_prepared_setup(marker: Path, gt_setup: GtSetup) -> None:
             f"{marker.parent} holds trajectories prepared for gt_setup "
             f"'{prepared_for.value}', and '{gt_setup.value}' was asked for. A pool "
             f"holds one setup; stage a copy of the corpus for another."
+        )
+
+
+def _check_unclassified_frames(prob_dir: Path, gt_setup: GtSetup) -> None:
+    """Raise when the pool left endpoint frames unclassified that ``gt_setup`` does not give.
+
+    A folder outside a corpus layout, or a corpus recording no such frames, passes.
+    """
+    try:
+        corpus = corpus_root(prob_dir)
+    except ValueError:
+        return
+    unclassified = read_unclassified_gt_setup(corpus) or GtSetup.NONE
+    if not gt_setup.covers(unclassified):
+        raise ValueError(
+            f"{corpus} was inferred with the endpoint frames of gt_setup "
+            f"'{unclassified.value}' left unclassified (their states are fully masked), "
+            f"and gt_setup '{gt_setup.value}' does not give all of them. Classify a copy "
+            f"of the corpus without skip_frames_of_gt_setup for this setup."
         )
 
 
@@ -114,6 +135,9 @@ def pregenerate_all_gt_frame_axiom_files(
     print(f"GT rates: {gt_rate_percentages}")
     print(f"Frame axiom mode: {frame_axiom_mode}")
     print(f"{'='*80}\n")
+
+    for corpus_sample in {Path(d).parent: Path(d) for d in problem_dirs}.values():
+        _check_unclassified_frames(corpus_sample, gt_setup)
 
     for prob_dir in problem_dirs:
         print(f"  Processing {prob_dir.name}...")

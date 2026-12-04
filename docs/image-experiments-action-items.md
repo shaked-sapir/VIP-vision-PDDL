@@ -320,6 +320,17 @@ are unreliable.
   sessions: image repetition statistics, object detection quality, Qwen
   throughput, classification cache, test-state generator fix, then the small
   corpora with Qwen.
+- **2026-12-04** Classification cache built (branch `claude/classification-cache-752469`):
+  each distinct image is classified once per corpus and classifier
+  configuration, results in `<corpus>/classification_cache/`; switched on by
+  `image_inference.classification_cache: true` in `config.yaml` or
+  `infer_image_subset --classification-cache on`. Also
+  `skip_frames_of_gt_setup: init_final`, which leaves the two endpoint frames
+  unclassified (their states are written fully masked; fold preparation
+  replaces them with ground truth) and reports the usage row's rates on
+  interior frames; the setting is recorded in `corpus_variant.json`, and fold
+  preparation raises under a GT setup that does not give those frames. Tested
+  with fake backends only; no VLM call was made.
 - **2026-12-04** gpt-5.2 and GPT-5.6 Luna run with medium reasoning on the 331
   frames (1.8), $9.23 on the OpenAI account. Reference only; the round's VLM
   stays Qwen3.8-27B with thinking on.

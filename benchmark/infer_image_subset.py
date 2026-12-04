@@ -25,6 +25,13 @@ The subset is one of::
 Every classified problem appends one line to ``<data-dir>/inference_usage.jsonl``
 (frames, wall seconds, calls, prompt / cached / completion tokens, summed
 request seconds, realised mask and flip rates against ``gt_trajectories/``).
+``calls`` counts requests sent; with the classification cache on
+(``image_inference.classification_cache`` in ``config.yaml``, or
+``--classification-cache on``) the row also holds
+``classification_cache_hits`` and ``classification_cache_misses``, the frames
+served from ``<data-dir>/classification_cache/`` and the frames classified.
+With ``skip_frames_of_gt_setup`` (or ``--skip-gt-frames``) the row names the
+setup in ``unclassified_gt_setup`` and its rates leave those frames out.
 ``--summary`` prints the totals of that file and, given prices, the cost.
 """
 
@@ -34,6 +41,7 @@ import argparse
 import json
 import sys
 import time
+from dataclasses import replace
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence
@@ -42,14 +50,23 @@ from benchmark.algorithm_adapters.lamanna.realised_rates import (
     gt_trajectory_lookup,
     realised_rates,
 )
-from benchmark.data_generator import _DOMAIN_REGISTRY, _build_handler, _example_dir
+from benchmark.data_generator import (
+    InferenceOptions,
+    _DOMAIN_REGISTRY,
+    _build_handler,
+    _example_dir,
+    is_inferred,
+    record_unclassified_setup,
+)
 from benchmark.experiment_running_helpers.run_fold import cv_split, select_training_pool
 from src.utils.config import load_config
 from src.utils.corpus_layout import FRAME_GLOB, IMAGE_POOL_SUBPATH, pool_problem_dirs
+from src.utils.gt_setup import GtSetup
 from src.utils.corpus_variant import CorpusVariant, write_corpus_variant
 
 USAGE_LOG_NAME = "inference_usage.jsonl"
 _TOKEN_FIELDS = ("calls", "prompt_tokens", "cached_tokens", "completion_tokens", "request_seconds")
+_CACHE_FIELDS = ("classification_cache_hits", "classification_cache_misses")
 
 
 def fold_training_subset(
@@ -89,12 +106,6 @@ def listed_problems(names: Iterable[str], pool: Path) -> List[Path]:
     return dirs
 
 
-def is_inferred(problem_dir: Path) -> bool:
-    """Whether the folder already holds an inferred trajectory and its masking."""
-    name = problem_dir.name
-    return (problem_dir / f"{name}.masking_info").exists() and (problem_dir / f"{name}.trajectory").exists()
-
-
 def backend_usage(handler) -> Dict[str, float]:
     """Token, call and request-time totals over the handler's LLM backends."""
     totals: Dict[str, float] = {field: 0 for field in _TOKEN_FIELDS}
@@ -107,31 +118,51 @@ def backend_usage(handler) -> Dict[str, float]:
     return totals
 
 
-def measured_rates(problem_dir: Path, domain_file: Path, data_dir: Path) -> Dict[str, float]:
-    """Realised mask and flip rates of one inferred problem against its GT."""
+def classification_cache_usage(handler) -> Dict[str, int]:
+    """Cache hits and misses of the handler's classifier; empty when it has no cache."""
+    usage = getattr(handler.fluent_classifier, "cache_usage", None)
+    return dict(usage()) if usage is not None else {}
+
+
+def measured_rates(problem_dir: Path, domain_file: Path, data_dir: Path,
+                   uncounted_setup: GtSetup = GtSetup.NONE) -> Dict[str, float]:
+    """Realised mask and flip rates of one inferred problem against its GT.
+
+    The endpoint states ``uncounted_setup`` gives are left out.
+    """
     name = problem_dir.name
     prepared = [(problem_dir / f"{name}.trajectory", problem_dir / f"{name}.masking_info",
                  problem_dir / f"{name}.pddl")]
-    rates = realised_rates(prepared, domain_file, gt_trajectory_lookup(data_dir))
+    rates = realised_rates(prepared, domain_file, gt_trajectory_lookup(data_dir), uncounted_setup)
     return {"mask_rate": round(rates.mask_rate, 4), "flip_rate": round(rates.noise_rate, 4)}
 
 
 def infer_problem(
     domain: str, vendor: str, inference_workers: int, problem_dir: Path,
-    domain_file: Path, data_dir: Path,
+    domain_file: Path, data_dir: Path, options: Optional[InferenceOptions] = None,
 ) -> Dict[str, object]:
-    """Classify one problem folder in place; return its usage-log row."""
+    """Classify one problem folder in place; return its usage-log row.
+
+    Args:
+        options: Overrides the config's ``image_inference`` block.
+    """
+    options = options or InferenceOptions.from_config(load_config())
     row: Dict[str, object] = {
         "problem": problem_dir.name,
         "frames": len(list(problem_dir.glob(FRAME_GLOB))),
         "inference_workers": inference_workers,
     }
+    if options.unclassified_gt_setup is not GtSetup.NONE:
+        row["unclassified_gt_setup"] = options.unclassified_gt_setup.value
     started = time.perf_counter()
     try:
-        handler = _build_handler(domain, vendor, inference_workers)
+        handler = _build_handler(
+            domain, vendor, inference_workers, problem_dir=problem_dir, options=options)
         handler.run_pipeline(problem_name=problem_dir.name, images_path=problem_dir)
         row.update(backend_usage(handler))
-        row.update(measured_rates(problem_dir, domain_file, data_dir))
+        row.update(classification_cache_usage(handler))
+        row.update(measured_rates(
+            problem_dir, domain_file, data_dir, options.unclassified_gt_setup))
     except Exception as error:  # noqa: BLE001 - recorded in the row, the run goes on
         row["error"] = f"{type(error).__name__}: {error}"
     row["seconds"] = round(time.perf_counter() - started, 2)
@@ -170,6 +201,8 @@ def summarise(
         "frames": frames,
         "wall_seconds": round(sum(row["seconds"] for row in ok), 1),
         **total,
+        **{field: sum(row[field] for row in ok if field in row)
+           for field in _CACHE_FIELDS if any(field in row for row in ok)},
         "request_seconds_per_call": round(total["request_seconds"] / total["calls"], 2) if total["calls"] else None,
         "cache_hit_ratio": round(total["cached_tokens"] / total["prompt_tokens"], 3) if total["prompt_tokens"] else None,
     }
@@ -185,19 +218,26 @@ def summarise(
 def run(
     domain: str, data_dir: Path, problems: Sequence[Path], vendor: str,
     inference_workers: int, problem_workers: int,
+    options: Optional[InferenceOptions] = None,
 ) -> List[Dict[str, object]]:
     """Classify every not-yet-inferred problem of ``problems``; return the new rows.
+
+    ``options`` overrides the config's ``image_inference`` block.
 
     The corpus's ``corpus_variant.json`` is written first.
 
     Raises:
         ValueError: if the corpus was classified under another model, reasoning
-            mode or example protocol.
+            mode or example protocol, or its pool was inferred with other
+            endpoint frames left unclassified.
     """
     registry = _DOMAIN_REGISTRY[domain]
     config = load_config()
     domain_config = config["domains"][registry["config_key"]]
     domain_file = Path(domain_config["domain_file"])
+    options = options or InferenceOptions.from_config(config)
+    record_unclassified_setup(
+        data_dir, pool_problem_dirs(data_dir / IMAGE_POOL_SUBPATH), options.unclassified_gt_setup)
     write_corpus_variant(
         data_dir, CorpusVariant.from_vendor_block(config[vendor], _example_dir(domain_config)))
     log_path = data_dir / USAGE_LOG_NAME
@@ -208,7 +248,8 @@ def run(
     rows: List[Dict[str, object]] = []
     with ThreadPoolExecutor(max_workers=max(1, problem_workers)) as pool:
         futures = [
-            pool.submit(infer_problem, domain, vendor, inference_workers, p, domain_file, data_dir)
+            pool.submit(infer_problem, domain, vendor, inference_workers, p, domain_file, data_dir,
+                        options)
             for p in todo
         ]
         for done, future in enumerate(as_completed(futures), start=1):
@@ -231,6 +272,18 @@ def _select(args: argparse.Namespace, pool: Path) -> List[Path]:
     return selected[:args.limit] if args.limit else selected
 
 
+def _options(args: argparse.Namespace) -> InferenceOptions:
+    """The config's inference options with the command line's overrides applied."""
+    options = InferenceOptions.from_config(load_config())
+    if args.classification_cache is not None:
+        options = replace(options, classification_cache=args.classification_cache == "on")
+    if args.claim_timeout is not None:
+        options = replace(options, claim_timeout_seconds=args.claim_timeout)
+    if args.skip_gt_frames is not None:
+        options = replace(options, unclassified_gt_setup=GtSetup.parse(args.skip_gt_frames))
+    return options
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--domain", required=True, choices=sorted(_DOMAIN_REGISTRY))
@@ -247,6 +300,16 @@ def main() -> int:
                         help="frames of one problem classified together")
     parser.add_argument("--problem-workers", type=int, default=1,
                         help="problems classified together")
+    parser.add_argument("--classification-cache", choices=["on", "off"], default=None,
+                        help="classify each distinct image once per corpus; "
+                             "default: image_inference.classification_cache of config.yaml")
+    parser.add_argument("--skip-gt-frames", choices=[s.value for s in GtSetup], default=None,
+                        help="do not classify the endpoint frames this GT setup gives; "
+                             "default: image_inference.skip_frames_of_gt_setup of config.yaml")
+    parser.add_argument("--claim-timeout", type=float, default=None,
+                        help="seconds after which a waiting worker takes over another worker's "
+                             "claim on a cache entry; default: "
+                             "image_inference.classification_cache_claim_timeout_seconds, else 600")
     parser.add_argument("--list-only", action="store_true",
                         help="print the selection and its frame count, classify nothing")
     parser.add_argument("--summary", action="store_true",
@@ -271,7 +334,7 @@ def main() -> int:
         return 0
 
     rows = run(args.domain, args.data_dir, selected, args.vendor,
-               args.inference_workers, args.problem_workers)
+               args.inference_workers, args.problem_workers, _options(args))
     print(json.dumps(summarise(rows, *prices), indent=2))
     remaining = [p.name for p in selected if not is_inferred(p)]
     if remaining:
