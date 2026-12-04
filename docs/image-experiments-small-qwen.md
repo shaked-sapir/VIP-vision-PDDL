@@ -251,3 +251,28 @@ under `plan_only`).
 Not mine, found on the way: `benchmark/test_image_run_configs.py::test_the_large_image_config_keeps_the_large_sweep_settings`
 fails on the current branch (`test_states_rule` is `min_distinct` in the large
 image config and `plan_only` in `run_config_large.yaml`).
+
+### Depot and gripper at 70% image size (user decision, relayed 2026-12-04 22:10)
+
+While the original-size depot and gripper arrays (25130910, 25130881) stay
+queued for the 96 GB cards, unchanged, the same two arms run at 70% size on
+48 GB cards: `--resize 420` (shorter edge to 420, aspect kept: 800x600 becomes
+560x420), everything else as the original-size runs (same frozen folds,
+`--epochs 5000 --budget-mode fixed --learn-timeout 600`, one seed).
+
+| Domain | Job | Out root | Card |
+|---|---|---|---|
+| depot | 25133492 | `benchmark/running_results_small10_pixel26_res420_depot` | `rtx_6000`, `--mem 48G` |
+| gripper | 25133493 | `benchmark/running_results_small10_pixel26_res420_gripper` | `rtx_6000`, `--mem 48G` |
+
+Submitted at 22:12, depot first. Queue at that time: hanoi done (5 tasks,
+2 h 01 min each on RTX 4090, peak 14.0 to 15.0 GB), npuzzle fold 0 done (peak
+4.0 GB) and folds 1 to 4 running since 21:10, blocksworld fold 0 done (peak
+19.7 GB), folds 1 to 3 running, fold 4 waiting for a slot. The account runs 7
+pixel tasks at a time. Plan: the four npuzzle slots free at about 23:10 and
+take four depot tasks; blocksworld slots free between 22:50 and 23:30 and take
+blocksworld fold 4, the last depot task and the first gripper tasks; the rest
+of gripper follows as depot ends. A task is 2 h. Estimated end of the 70%
+arrays: about 03:30 on 2026-12-05 if the queue gives the slots when they free.
+The first task's log is checked for the tensor shape and the memory peak; if
+gripper does not fit in 48 GB the fallback is 60%, not a smaller batch.
