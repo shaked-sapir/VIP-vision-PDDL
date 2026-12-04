@@ -166,3 +166,29 @@ rsync -a bgu:projects/VIP-imgexp/benchmark/running_results_imgexp_pixel_26/ benc
 rows into the main tree; the sources file lists the two pixel roots and the
 labels to take. A pulled experiment records the cluster's `data_dir`; pass
 `--data-dir` to a local backfill of it.
+
+# Small corpora, Qwen, init+final
+
+The 10-problem corpora `benchmark/data/<domain>/small10__vlm=qwen3.8-27b__reason=on__fs=shared__setup=init_final`,
+run config `benchmark/run_config_small_image_qwen.yaml`, manifests
+`image_small10_qwen_{symbolic,pixel}_manifest.csv` (blocksworld 0-4, hanoi 5-9,
+npuzzle 10-14, depot 15-19, gripper 20-24).
+
+`deploy_image_experiments.sh` leaves out the frames of a problem with no
+inferred files, so an unclassified corpus is copied by hand after it:
+
+```bash
+scripts/cluster_image/deploy_image_experiments.sh HEAD projects/VIP-small10 bgu scripts/cluster_image/image_small10_qwen_pixel_manifest.csv
+rsync -a benchmark/data/<domain>/small10__.../ bgu:projects/VIP-small10/benchmark/data/<domain>/small10__.../
+```
+
+Classification, one CPU task per domain against a serving job
+(`classify_corpus.sbatch`; resumable, usage in `<corpus>/inference_usage.jsonl`):
+
+```bash
+VIP_VLM_ENDPOINT_FILE=<logs/vlm_endpoint-<id>.txt> VIP_CORPUS='small10__vlm=qwen3.8-27b__reason=on__fs=shared__setup=init_final' sbatch scripts/cluster_image/classify_corpus.sbatch
+```
+
+Then the setup pass, the symbolic arrays and the 26 pixel arrays as above,
+with `benchmark/run_config_small_image_qwen.yaml` and the two manifests; the
+pixel arms at `--resize native` in every domain.

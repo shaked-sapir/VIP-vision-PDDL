@@ -10,6 +10,9 @@ from src.utils.prompt_cache import prompt_cache_key
 from src.utils.pddl import multi_replace_predicate, translate_pddlgym_state_to_image_predicates
 
 
+#: The score a stored example fact may already end with.
+_STORED_SCORE = re.compile(r"\s*:\s*[0-2]$")
+
 class LLMFluentClassifier(FluentClassifier, ABC):
     system_prompt: str
     result_regex: str
@@ -164,12 +167,13 @@ class LLMFluentClassifier(FluentClassifier, ABC):
         An example is stored as the true facts of its frame; the model is asked
         for ``<predicate>: <score>`` over every grounded predicate, so the turn it
         sees scores the true facts 2 and every other predicate of the universe 0.
-        A fact outside the universe is kept, scored 2.
+        A fact outside the universe is kept, scored 2. A stored fact that
+        already carries a score (``<predicate>: 2``) is read as its predicate.
         """
         universe = sorted(self._generate_all_possible_predicates())
         rendered = []
         for image, facts in examples:
-            true_facts = set(facts)
+            true_facts = {_STORED_SCORE.sub("", fact) for fact in facts}
             lines = [f"{p}: {2 if p in true_facts else 0}" for p in universe]
             lines += [f"{p}: 2" for p in sorted(true_facts.difference(universe))]
             rendered.append((image, lines))
