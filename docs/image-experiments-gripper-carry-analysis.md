@@ -146,7 +146,8 @@ per-fact breakdown on all nine problems has not been computed.
    8 states, and a fold without states is recorded `no_test_states`. The
    dashboard configs leave such a fold out of the mean
    (`no_test_states_folds: exclude`, decided 2026-12-04) and caption the curve
-   with its count. Still to settle: whether the existing image results are
-   re-scored on regenerated states.
+   with its count. The existing gpt-5.2 image results are re-scored on
+   regenerated states in `benchmark/running_results_teststates_min_distinct/`;
+   the stored tree and the dashboard still hold the old scores.
 3. **The Qwen per-fact breakdown covers five of the nine gripper problems.**
 4. **The counting script is not in the repository.**

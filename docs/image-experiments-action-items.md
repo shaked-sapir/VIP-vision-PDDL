@@ -290,8 +290,12 @@ are unreliable.
   default for new folds), every test problem of the five small image corpora
   now yields 8 or more states, a fold without states is `no_test_states`.
   The dashboard configs set `no_test_states_folds: exclude` (decided the same
-  day; takes effect at the next rebuild). Open: re-scoring the existing image
-  results on new states.
+  day; takes effect at the next rebuild). The 20 gpt-5.2 small image
+  experiments are re-scored on the new states into
+  `benchmark/running_results_teststates_min_distinct/` (6,360 rows; depot and
+  gripper unchanged, npuzzle fold 1 now scored, largest arm-mean change 0.13 on
+  npuzzle). Open: whether the dashboard reads that tree; the Qwen experiments
+  are not re-scored.
 - **2026-11-26** Pre-check of gpt-5.4, GPT-5.6 Sol and GPT-5.6 Luna run (1.7),
   about $14.50 on the OpenAI account. Sol without reasoning is the only one
   that removes the gripper hand swap.

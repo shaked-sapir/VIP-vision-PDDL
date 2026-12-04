@@ -106,7 +106,8 @@ def test_the_rows_keep_their_other_fields_and_take_the_new_scores(experiment, tm
     rows = _rows(tmp_path, "fold0_numtrajs3_gtrate0")
     assert rows["A"] == {"algorithm": "A", "solving_ratio": 0.5, **NEW}
     assert rows["B"] == {"algorithm": "B", "solving_ratio": 0.5, **UNDEFINED}
-    assert totals == {"cells": 3, "rows": 5, "rows_scored": 3, "rows_undefined": 1, "no_model": 1}
+    assert totals == {"cells": 3, "rows": 5, "rows_scored": 3, "rows_undefined": 1, "no_model": 1,
+                      "models_from_sibling": 0}
 
 
 def test_a_row_without_its_model_holds_no_value_and_no_reason(experiment, tmp_path, fakes, monkeypatch):
@@ -139,6 +140,42 @@ def test_the_mirror_carries_the_cell_metadata_and_the_record(experiment, tmp_pat
     info = json.loads((out_exp / "rescore_info.json").read_text())
     assert info["test_states_rule"] == "min_distinct"
     assert info["source_experiment"] == str(experiment.resolve())
+
+
+def _sibling_with(tmp_path: Path, label: str, learning_time: float) -> rescore.SiblingModels:
+    cell = tmp_path / "sibling" / "testing" / "fold0_numtrajs4_gtrate0"
+    cell.mkdir(parents=True)
+    (cell / "fold_result.json").write_text(json.dumps(
+        [{"algorithm": label, "learning_time_seconds": learning_time}]))
+    (cell / f"learned_domain_{label}.pddl").write_text("; sibling")
+    return rescore.SiblingModels(tmp_path / "sibling", label_suffix="__reasoning=off")
+
+
+def _give_lost_row(experiment: Path, label: str, learning_time: float) -> None:
+    path = experiment / "testing" / "fold0_numtrajs4_gtrate0" / "fold_result.json"
+    rows = json.loads(path.read_text())
+    rows[1].update(algorithm=label, learning_time_seconds=learning_time)
+    path.write_text(json.dumps(rows))
+
+
+def test_a_row_takes_its_model_from_the_same_run_of_a_sibling(experiment, tmp_path, fakes, monkeypatch):
+    monkeypatch.setattr(rescore, "ProcessPoolExecutor", _InlinePool)
+    _give_lost_row(experiment, "LOST__reasoning=off", 12.5)
+    sibling = _sibling_with(tmp_path, "LOST", 12.5)
+    totals = rescore.rescore_experiment(experiment, tmp_path / "corpus", tmp_path / "out",
+                                        TestStatesRule.MIN_DISTINCT, 1, sibling)
+    row = _rows(tmp_path, "fold0_numtrajs4_gtrate0")["LOST__reasoning=off"]
+    assert row["pred_app_precision"] == NEW["pred_app_precision"]
+    assert (totals["no_model"], totals["models_from_sibling"]) == (0, 1)
+
+
+def test_a_sibling_row_from_another_run_is_not_used(experiment, tmp_path, fakes, monkeypatch):
+    monkeypatch.setattr(rescore, "ProcessPoolExecutor", _InlinePool)
+    _give_lost_row(experiment, "LOST__reasoning=off", 12.5)
+    sibling = _sibling_with(tmp_path, "LOST", 99.0)
+    totals = rescore.rescore_experiment(experiment, tmp_path / "corpus", tmp_path / "out",
+                                        TestStatesRule.MIN_DISTINCT, 1, sibling)
+    assert (totals["no_model"], totals["models_from_sibling"]) == (1, 0)
 
 
 def test_an_unresolved_data_dir_skips_the_experiment(experiment, tmp_path, fakes):

@@ -121,16 +121,78 @@ After (`min_distinct`):
 
 ## What this does not do
 
-- The existing results are not re-scored. To score the small image experiments
-  on the new states, each fold's `predictive_power_test_states/` has to be
-  regenerated and every row's predictive fields recomputed;
-  `repair_predictive_metrics.py` only scores rows that were never scored, so it
-  does not cover this as it is.
+- The stored result trees are not changed. The re-score below is a separate
+  tree.
 - The states past the goal come from random actions, not from a plan with 20%
   noise. The states added on the three short-plan domains are of
   that kind; their share of each fold was not measured.
 - A problem whose initial state has no applicable state-changing action still
   yields nothing.
+
+## The small image experiments re-scored on the new states
+
+Done 2026-12-04 with `benchmark/rescore_predictive_metrics.py`: for each fold
+the test states are generated under `min_distinct` (the fold's own seed) and
+every row's four predictive fields are recomputed from the model on disk.
+Nothing is learned again and no other field of a row changes.
+
+- **Scope**: the 20 gpt-5.2 experiments `TO=600__image-small__fs=shared` with
+  and without `__reason=medium` and `__setup=init_final`, five domains: 6,360
+  rows in 560 cells. The two gripper Qwen experiments were left out (they were
+  being written at the time).
+- **Where**: `benchmark/running_results_teststates_min_distinct/<domain>/<experiment>/`
+  in the main checkout, laid out like an experiment (`testing/<cell>/fold_result.json`,
+  `fold_info.json`, `domain_reference.pddl`, each fold's
+  `predictive_power_test_states/`, `evaluation_results/*.json`, and a
+  `rescore_info.json`). `benchmark/running_results/` was only read. The folder
+  is not ignored by git and holds no models.
+- **Models**: every row found its model. In the five `__reason=medium`
+  experiments 1,160 rows were merged in without one (the `__reasoning=off` rows
+  and the non-native pixel rows); each took the model of the same run in the
+  base experiment (equal `learning_time_seconds`).
+
+Checks:
+
+- No field other than the five predictive ones differs in any of the 6,360
+  rows.
+- Depot and gripper have the same test states under both rules, and their
+  re-scored values equal the stored ones to floating-point rounding (largest
+  difference 2.2e-16). This is the check that the re-score reproduces the
+  original scoring.
+- No row is left without test states. Npuzzle fold 1's rows (72 in the base
+  experiment) are now scored or `no_applicable_operator`.
+
+Rows by outcome, base experiment (the other variants follow the same pattern):
+
+| domain | stored | re-scored |
+|---|---|---|
+| blocksworld | 356 scored, 4 `no_applicable_operator` | the same |
+| hanoi | 360 scored | the same |
+| npuzzle | 223 scored, 65 `no_applicable_operator`, 72 without test states | 272 scored, 88 `no_applicable_operator` |
+| depot | 247 scored, 3 `no_applicable_operator` | the same |
+| gripper | 250 scored | the same |
+
+Largest change of an arm's mean over its cells, any of the four predictive
+metrics, over the four variants. The stored mean leaves the folds without
+test states out and counts an undefined row as 0, as the dashboard does under
+`exclude`:
+
+| domain | largest change | arms that move by more than 0.05 |
+|---|---|---|
+| blocksworld | 0.020 | none |
+| hanoi | 0.043 | none |
+| npuzzle | 0.131 | `ROSAME-I_26__res=native` (+0.12 applicability precision, +0.13 effects recall), `ROSAME-I_26` (+0.06, +0.08), `ROSAME-I_24__res=native` (−0.10 effects precision) |
+| depot | 0.000 | none |
+| gripper | 0.000 | none |
+
+The npuzzle arm names above are shortened; the labels end in
+`__ep=5000__mode=fixed` for the two ICAPS-26 arms.
+
+Not done: the re-scored tree is not merged into `benchmark/running_results/`
+and the dashboard does not read it. `merge_result_roots.py` replaces rows by
+label but does not carry a fold's test states, so pointing the dashboard's
+image `experiment_dir` at the new tree, or copying it over the stored one, is a
+separate step to decide.
 
 ## Dashboard: the two policies on the stored npuzzle cell
 
