@@ -1,0 +1,189 @@
+results_dashboard:
+  algorithms:
+  - key: ROSAME_24
+    modes:
+    - simulation
+  - key: NOLAM
+    modes:
+    - simulation
+  - key: OffLAM
+    modes:
+    - simulation
+  - key: ROSAME-I_24
+    modes:
+    - image
+  - key: ROSAME-I_MILP_24
+    modes:
+    - image
+  - key: ROSAME-I_26
+    modes:
+    - image
+  - key: ROSAME-I_MILP_26
+    modes:
+    - image
+  - key: ROSAME-I_26__ep=5000
+    modes:
+    - image
+  - key: ROSAME-I_24__res=224
+    modes:
+    - image
+  - key: ROSAME-I_MILP_24__res=224
+    modes:
+    - image
+  - key: ROSAME-I_24__res=native
+    modes:
+    - image
+  - key: ROSAME-I_MILP_24__res=native
+    modes:
+    - image
+  - key: ROSAME-I_26__res=native
+    modes:
+    - image
+  - key: ROSAME-I_MILP_26__res=native
+    modes:
+    - image
+  - key: ROSAME-I_26__mode=converge
+    modes:
+    - image
+  - key: ROSAME-I_MILP_26__mode=converge
+    modes:
+    - image
+  - key: ROSAME-I_26__res=native__mode=converge
+    modes:
+    - image
+  - key: ROSAME-I_MILP_26__res=native__mode=converge
+    modes:
+    - image
+  - key: ROSAME-I_24__anchor=init
+    modes:
+    - image
+  display_names:
+    NOLAM: NOLAM (init GT)
+    NOLAM__logspace: NOLAM (init GT)
+    NOLAM__logspace__s0=noisy: NOLAM (no GT)
+    NOLAM__s0=noisy: NOLAM (no GT)
+    OffLAM: OffLAM (init GT)
+    OffLAM__s0=noisy: OffLAM (no GT)
+    PISAM: PI-SAM (init GT)
+    PISAM_MILP_LOOP__gt=none__s0=noisy: NPI-SAM (no GT, uncapped)
+    PISAM_MILP_LOOP__gt=none__s0=noisy__m=4: NPI-SAM (no GT, uncapped)
+    PISAM_MILP_LOOP__gt=none__s0=noisy__m=4__solve=60: NPI-SAM (no GT)
+    PISAM_MILP_LOOP__gt=none__s0=noisy__schema=pre_and_add__m=4__solve=60: NPI-SAM
+      +schema (no GT)
+    PISAM_MILP_LOOP__gt=none__s0=noisy__schema=pre_and_add__solve=60: NPI-SAM +schema
+      (no GT)
+    PISAM_MILP_LOOP__gt=none__s0=noisy__solve=60: NPI-SAM (no GT)
+    PISAM_MILP_LOOP__m=4__solve=60: NPI-SAM (init GT)
+    PISAM_MILP_LOOP__schema=pre_and_add__m=4__solve=60: NPI-SAM +schema (init GT)
+    PISAM_MILP_LOOP__schema=pre_and_add__solve=60: NPI-SAM +schema (init GT)
+    PISAM_MILP_LOOP__solve=60: NPI-SAM (init GT)
+    PISAM_MILP_SR: NPI-SAM single round (init GT)
+    PISAM_MILP_SR__gt=none__s0=noisy: NPI-SAM single round (no GT)
+    PISAM__s0=noisy: PI-SAM (no GT)
+    ROSAME-I_24__anchor=init: ROSAME-I (init anchor)
+    ROSAME-I_24__res=native: ROSAME-I (native res)
+    ROSAME-I_26__mode=converge: ROSAME-I 26 (converge)
+    ROSAME-I_26__res=native: ROSAME-I 26 (native res)
+    ROSAME-I_26__res=native__mode=converge: ROSAME-I 26 (native res, converge)
+    ROSAME-I_MILP_24__res=native: ROSAME-I+MILP (native res)
+    ROSAME-I_MILP_26__mode=converge: ROSAME-I 26+MILP (converge)
+    ROSAME-I_MILP_26__res=native: ROSAME-I 26+MILP (native res)
+    ROSAME-I_MILP_26__res=native__mode=converge: ROSAME-I 26+MILP (native res, converge)
+    ROSAME_24: ROSAME (init GT)
+    ROSAME_24__s0=noisy: ROSAME (no GT)
+    ROSAME_MILP_24_TAG__goal=none: ROSAME+MILP tag (init GT)
+    ROSAME_MILP_24_TAG__gt=none__s0=noisy: ROSAME+MILP tag (no GT)
+    ROSAME_MILP_24_TAG__gt=none__solve=300__s0=noisy: ROSAME+MILP tag (no GT, uncapped)
+    ROSAME_MILP_24_TAG__gt=none__solve=3600__s0=noisy: ROSAME+MILP tag (no GT, uncapped)
+    ROSAME_MILP_24__goal=none: ROSAME+MILP (init GT)
+    ROSAME_MILP_24__gt=none__s0=noisy: ROSAME+MILP (no GT)
+    ROSAME_MILP_24__gt=none__solve=300__s0=noisy: ROSAME+MILP (no GT, uncapped)
+    ROSAME_MILP_24__gt=none__solve=3600__s0=noisy: ROSAME+MILP (no GT, uncapped)
+  domains:
+  - blocksworld
+  - depot
+  - gripper
+  - hanoi
+  - npuzzle
+  error_band: std
+  exclude_algorithms:
+    all:
+    - ROSAME-I_24__res=64x64
+    - CDPS_ANCHORED
+    - PISAM_MILP_LOOP
+    - PISAM_MILP_LOOP__m=4
+    - PISAM_MILP_LOOP__gt=none
+    - PISAM_MILP_LOOP__gt=none__m=4
+    - PISAM_MILP_SR__gt=none
+    - PISAM_MILP_SR__eq16=0.4
+    - ROSAME_MILP_24
+    - ROSAME_MILP_24_TAG
+    large:
+    - PISAM_MILP_SR
+    - PISAM_MILP_SR__gt=none__s0=noisy
+    - NOLAM
+    - NOLAM__s0=noisy
+    small: []
+  image:
+    large:
+      experiment_dir: {}
+      variants_file: benchmark/evaluation/cfm/generated/image_variants_large.yaml
+    small:
+      experiment_dir:
+        blocksworld: benchmark/running_results/blocksworld/TO=600__blocks_predefined_problems1-10_final-version
+        depot: benchmark/running_results/depot/TO=600__depot_data_from_PV__groundfix
+        gripper: benchmark/running_results/gripper/TO=600__gripper_data_from_PV
+        hanoi: benchmark/running_results/hanoi/TO=600__hanoi_generated_problem1__final-version_fixed
+        npuzzle: benchmark/running_results/npuzzle/TO=600__npuzzle_prob0_6-10steps_generate
+      experiment_dir_label: "gpt-5.2 \xB7 own-frame-0 example \xB7 init GT (original\
+        \ run)"
+      variants_file: benchmark/evaluation/cfm/generated/image_variants_small.yaml
+  metrics:
+  - key: pred_app_precision
+    label: Predictive applicability precision
+  - key: pred_app_recall
+    label: Predictive applicability recall
+  - key: pred_eff_precision
+    label: Predicted effects precision
+  - key: pred_eff_recall
+    label: Predicted effects recall
+  - key: solving_ratio
+    label: Problem solving ratio
+  - key: false_plans_ratio
+    label: False Plans ratio
+  - key: unsolvable_ratio
+    label: Unsolvable ratio
+  - key: fluent_patch_count
+    label: Fluent patch count
+  output_html: benchmark/running_results/results_dashboard_image.html
+  results_root: benchmark/running_results
+  selectors:
+    data_size:
+      label: Data size
+      options:
+        large: Large data
+        small: Small data
+    default:
+      data_size: small
+      mode: image
+      view: baselines
+    mode:
+      label: Mode
+      options:
+        image: Image
+        simulation: Simulation
+  simulation:
+    small:
+      prefix:
+        blocksworld: __not-in-this-page__
+        depot: __not-in-this-page__
+        gripper: __not-in-this-page__
+        hanoi: __not-in-this-page__
+        npuzzle: __not-in-this-page__
+    large:
+      prefix:
+        blocksworld: __not-in-this-page__
+        depot: __not-in-this-page__
+        gripper: __not-in-this-page__
+        hanoi: __not-in-this-page__
+        npuzzle: __not-in-this-page__

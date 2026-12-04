@@ -44,6 +44,29 @@ vllm_think:
     model_name: "qwen3.8-27b-think"
     temperature: 0.0
 
+# Newer OpenAI models for the VLM pre-check, reasoning off (the 5.6 models
+# default to medium when the parameter is omitted).
+openai_gpt54:
+  api: openai
+  api_key: "your-openai-api-key-here"
+  request_extras: {reasoning_effort: none}
+  object_detection_model: {model_name: "gpt-5.4", temperature: 0.0}
+  fluent_classification_model: {model_name: "gpt-5.4", temperature: 0.0}
+
+openai_gpt56_sol:
+  api: openai
+  api_key: "your-openai-api-key-here"
+  request_extras: {reasoning_effort: none}
+  object_detection_model: {model_name: "gpt-5.6-sol", temperature: 0.0}
+  fluent_classification_model: {model_name: "gpt-5.6-sol", temperature: 0.0}
+
+openai_gpt56_luna:
+  api: openai
+  api_key: "your-openai-api-key-here"
+  request_extras: {reasoning_effort: none}
+  object_detection_model: {model_name: "gpt-5.6-luna", temperature: 0.0}
+  fluent_classification_model: {model_name: "gpt-5.6-luna", temperature: 0.0}
+
 # Default Paths
 paths:
   domains_dir: "src/domains"
