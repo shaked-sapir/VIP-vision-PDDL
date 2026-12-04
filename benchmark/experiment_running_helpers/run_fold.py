@@ -475,6 +475,7 @@ def run_single_fold(
     pisam_milp_configs: Optional[List[PisamMilpConfig]] = None,
     frame_axiom_mode: str = "after_gt_only",
     events_tracing: bool = False,
+    test_states_rule: Optional[str] = None,
 ) -> List[dict]:
     """
     Run a single fold experiment with specified number of trajectories and GT rate.
@@ -529,6 +530,8 @@ def run_single_fold(
             arm cannot tell apart.
         frame_axiom_mode: Frame-axiom propagation mode used when preparing the
             anchored variant's trajectories (default "after_gt_only").
+        test_states_rule: The S_test rule (``TestStatesRule`` value) used when
+            the fold's test states are not on disk yet; ``None`` is the default rule.
 
     Returns:
         List of result dicts: the baseline rows plus the CDPS row(s) (when run).
@@ -639,6 +642,7 @@ def run_single_fold(
             test_problem_paths=test_problem_paths,
             output_dir=test_states_dir,
             seed=42 + fold,
+            rule=test_states_rule,
         )
         test_states_path_str = str(test_states_path)
         print(f"  [S_TEST] Test states ready at {test_states_path.name}")
