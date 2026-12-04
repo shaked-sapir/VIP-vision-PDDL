@@ -59,7 +59,8 @@ row 0.
   `pred_undefined_reason: no_test_states`. `no_simulator` is left for the case
   where states exist and no simulator could be built.
 - **Dashboard**: `no_test_states_folds: zero | exclude` in
-  `dashboard_config.yaml`, default `zero` (the numbers of today). Under either
+  `dashboard_config.yaml`. The builder's default when the key is absent is
+  `zero`; the checked-in configs set `exclude` (decided 2026-12-04). Under either
   value a predictive learning curve that holds such folds is captioned with
   their count. Rows written before the new reason are recognised by
   `no_simulator` beside an empty `test_states.json`.
@@ -131,5 +132,8 @@ Recommendation: `exclude`. The fold's 0 is the same for every arm and measures
 the test set, not a model; it lowers each arm's mean by a fifth of its own
 level and widens every band. A row that is undefined because of the model
 (`no_applicable_operator`, `no_simulator` with states present) stays 0 under
-both values. The default is left at `zero` so that no published number moves
-without a decision.
+both values. Decided 2026-12-04: the checked-in dashboard configs set
+`exclude`. On the next rebuild the npuzzle predictive panels of the small image
+experiments change (fold 1 leaves every arm's mean). In the five
+`TO=600__image-small__fs=shared` experiments no other fold is without test
+states; the other image variants and the simulated cells were not checked.

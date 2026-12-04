@@ -289,8 +289,9 @@ are unreliable.
   short walks continue past the goal (`test_states_rule: min_distinct`, the
   default for new folds), every test problem of the five small image corpora
   now yields 8 or more states, a fold without states is `no_test_states`.
-  Open: the dashboard's `no_test_states_folds` (`zero` today, `exclude`
-  recommended) and re-scoring the existing image results on new states.
+  The dashboard configs set `no_test_states_folds: exclude` (decided the same
+  day; takes effect at the next rebuild). Open: re-scoring the existing image
+  results on new states.
 - **2026-11-26** Pre-check of gpt-5.4, GPT-5.6 Sol and GPT-5.6 Luna run (1.7),
   about $14.50 on the OpenAI account. Sol without reasoning is the only one
   that removes the gripper hand swap.
