@@ -305,6 +305,13 @@ are unreliable.
 - **2026-11-20** This tracker created.
 - **2026-11-26** Reasoning cost probed on 30 frames per model (4.6); about $2.70 spent.
   Vendor blocks for gpt-5.4, GPT-5.6 Sol and Luna (reasoning off and medium) added to the config.
+- **2026-12-06** Simulated counterpart of the small Qwen image experiment run
+  and reported (`docs/image-experiments-small-qwen-simulated.md`): same
+  problems, folds, sizes, test states, four symbolic arms and init + final
+  setup, random flips at the VLM's interior rate per domain and at 5 / 10 /
+  20 %, 3 noise seeds, 290 CPU tasks, none failed. The simulated path now
+  takes `gt_setup` and a noise-seed axis (commit `785155fd2`). At the same
+  flip rate the VLM's errors were not harder than random flips for any arm.
 - **2026-12-05** Small-corpora run with Qwen3.8-27B thinking on is complete
   except depot and gripper at original size (queued for 96 GB cards, estimate
   2026-12-06). Report: `docs/image-experiments-small-qwen.md`. NPI-SAM solves
