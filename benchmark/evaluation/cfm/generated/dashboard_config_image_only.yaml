@@ -106,7 +106,6 @@ results_dashboard:
   - hanoi
   - npuzzle
   error_band: std
-  no_test_states_folds: exclude
   exclude_algorithms:
     all:
     - ROSAME-I_24__res=64x64
@@ -156,6 +155,7 @@ results_dashboard:
     label: Unsolvable ratio
   - key: fluent_patch_count
     label: Fluent patch count
+  no_test_states_folds: exclude
   output_html: benchmark/running_results/results_dashboard_image.html
   results_root: benchmark/running_results
   selectors:

@@ -70,7 +70,7 @@ def test_the_large_image_config_keeps_the_large_sweep_settings() -> None:
     image = benchmark_runner._load_config(LARGE)["shared"]
     simulated = benchmark_runner._load_config(LARGE_SIMULATED)["shared"]
     changed = {"num_trajectories", "algorithms", "pisam_milp", "nolam_noise",
-               "nolam_allow_neg_precs", "nolam_seed"}
+               "nolam_allow_neg_precs", "nolam_seed", "test_states_rule"}
     for key in set(simulated) - changed:
         assert image[key] == simulated[key], key
     assert image["num_trajectories"] == [100]

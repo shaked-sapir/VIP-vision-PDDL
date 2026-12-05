@@ -44,6 +44,51 @@ vllm_think:
     model_name: "qwen3.8-27b-think"
     temperature: 0.0
 
+# Qwen4-35B-A3B (scripts/cluster_image/serve_qwen4.sbatch; one server answers to
+# both names). Thinking is a per-request switch: effort high is the model's
+# default, the levels are xhigh / high / low / off.
+vllm_qwen4_think:
+  api: openai
+  api_key: "EMPTY"
+  base_url: "http://localhost:8014/v1"
+  request_extras:
+    extra_body:
+      chat_template_kwargs: {enable_thinking: true, reasoning_effort: high, preserve_thinking: false}
+  object_detection_model:
+    model_name: "qwen4-35b-a3b-think"
+    temperature: 0.0
+  fluent_classification_model:
+    model_name: "qwen4-35b-a3b-think"
+    temperature: 0.0
+
+vllm_qwen4_think_low:
+  api: openai
+  api_key: "EMPTY"
+  base_url: "http://localhost:8014/v1"
+  request_extras:            # thinking on at the model's lowest effort
+    extra_body:
+      chat_template_kwargs: {enable_thinking: true, reasoning_effort: low, preserve_thinking: false}
+  object_detection_model:
+    model_name: "qwen4-35b-a3b-think"
+    temperature: 0.0
+  fluent_classification_model:
+    model_name: "qwen4-35b-a3b-think"
+    temperature: 0.0
+
+vllm_qwen4:
+  api: openai
+  api_key: "EMPTY"
+  base_url: "http://localhost:8014/v1"
+  request_extras:            # thinking off
+    extra_body:
+      chat_template_kwargs: {enable_thinking: false}
+  object_detection_model:
+    model_name: "qwen4-35b-a3b"
+    temperature: 0.0
+  fluent_classification_model:
+    model_name: "qwen4-35b-a3b"
+    temperature: 0.0
+
 # Newer OpenAI models for the VLM pre-check, reasoning off (the 5.6 models
 # default to medium when the parameter is omitted).
 openai_gpt54:

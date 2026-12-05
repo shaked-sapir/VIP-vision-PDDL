@@ -305,6 +305,25 @@ are unreliable.
 - **2026-11-20** This tracker created.
 - **2026-11-26** Reasoning cost probed on 30 frames per model (4.6); about $2.70 spent.
   Vendor blocks for gpt-5.4, GPT-5.6 Sol and Luna (reasoning off and medium) added to the config.
+- **2026-12-05** Small-corpora run with Qwen3.8-27B thinking on is complete
+  except depot and gripper at original size (queued for 96 GB cards, estimate
+  2026-12-06). Report: `docs/image-experiments-small-qwen.md`. NPI-SAM solves
+  1.00 in all five domains; PI-SAM 1.00 except hanoi 0.60; ROSAME 0.80 / 0.00 /
+  1.00 / 0.90 / 1.00 and ROSAME+MILP 1.00 / 1.00 / 1.00 / 0.97 / 1.00
+  (blocksworld / depot / gripper / hanoi / npuzzle); ROSAME-I 26 0.28 / 0 / 0 /
+  0.53 / 0.48 and ROSAME-I 26+MILP 0.72 / 0 / 0 / 0.45 / 0.00 (depot and
+  gripper at 70% size). Every ROSAME-I run stopped on the 600 s clock. Qwen4
+  pre-check: first jobs failed, being rerun on a newer vLLM.
+- **2026-12-04 (evening)** PRs #9 (classification cache) and #10 (test-state
+  fix) merged after review fixes. Qwen3.8 throughput (`docs/qwen-throughput.md`):
+  0.5 GPU-hours for the small corpora, about 46 for the large corpora with each
+  distinct image once (44 of them npuzzle), 232 for every interior frame.
+  Object detection with Qwen3.8 thinking on: exact in all 50 problems. Small
+  10-problem corpora classified (`docs/image-experiments-small-qwen.md`):
+  nothing masked; interior flip rates 0.13 / 2.78 / 0.00 / 0.82 / 0.15 %
+  (blocksworld / depot / gripper / hanoi / npuzzle). Symbolic arms done; the
+  ROSAME-I 26 arms are running, depot and gripper waiting for 96 GB cards
+  (scheduler estimate 2026-12-06). Qwen4 pre-check in preparation.
 - **2026-12-04** Session results so far:
   - Image repetition (`docs/image-repetition-stats.md`): 168,180 interior
     frames, 17,342 distinct images; a cache saves 89.7% of the calls (56.8% in
