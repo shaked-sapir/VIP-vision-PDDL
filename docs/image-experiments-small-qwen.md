@@ -664,3 +664,27 @@ ETA: depot and gripper (95 GPU-hours on 48 GB cards) about 02:00 to 06:00 on
 2026-12-06 if 48 GB cards come as slots free (yesterday they came 0.5 to 4 h
 late and five tasks were preempted); everything about 325 / 7.5 = 43 h of
 slot time, so 2026-12-07 between about 08:00 and 14:00.
+
+### Submitted (2026-12-05 11:08)
+
+Commit `65edc20e5` at `bgu:projects/VIP-small10-ep5000` (code only; a dry run
+of one cell on the login node printed the expected label and inputs).
+
+| Array | Job | Manifest rows | Time limit | Nice | Card constraint |
+|---|---|---|---|---|---|
+| depot, ROSAME-I 26 | 25141151 | 180-209 | 4 h | 0 | `rtx_6000`, `--mem 48G` |
+| gripper, ROSAME-I 26 | 25141152 | 240-269 | 4 h | 0 | `rtx_6000`, `--mem 48G` |
+| depot, +MILP | 25141153 | 210-239 | 6 h | 0 | `rtx_6000`, `--mem 48G` |
+| gripper, +MILP | 25141154 | 270-299 | 6 h | 0 | `rtx_6000`, `--mem 48G` |
+| blocksworld, ROSAME-I 26 | 25141155 | 0-29 | 4 h | 10 | `rtx_6000` |
+| blocksworld, +MILP | 25141156 | 30-59 | 6 h | 10 | `rtx_6000` |
+| hanoi, ROSAME-I 26 | 25141157 | 60-89 | 4 h | 10 | `rtx_4090`, not `cs-4090-09` |
+| hanoi, +MILP | 25141158 | 90-119 | 6 h | 10 | `rtx_4090`, not `cs-4090-09` |
+| npuzzle, ROSAME-I 26 | 25141159 | 120-149 | 6 h | 20 | `rtx_4090`, not `cs-4090-09` |
+| npuzzle, +MILP | 25141160 | 150-179 | 12 h | 20 | `rtx_4090`, not `cs-4090-09` |
+
+At 11:09 six tasks ran (two depot on 48 GB Ada cards, four hanoi on RTX 4090)
+and the per-user GPU limit held the rest: six slots beside the other
+session's Qwen4 server, one fewer than assumed. The `rtx_6000` constraint
+also matches the single-card `cpu256` nodes; the card there is the same
+RTX 6000 Ada 48 GB. The node of every run is recorded.
