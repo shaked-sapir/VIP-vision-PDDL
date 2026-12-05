@@ -688,3 +688,74 @@ and the per-user GPU limit held the rest: six slots beside the other
 session's Qwen4 server, one fewer than assumed. The `rtx_6000` constraint
 also matches the single-card `cpu256` nodes; the card there is the same
 RTX 6000 Ada 48 GB. The node of every run is recorded.
+
+### Revised plan (user refinement, 2026-12-05 11:15): unshared timing sample, packed rest
+
+With no time limit, sharing a card changes how long a run takes, not what it
+learns. So:
+
+1. **Timing sample, unshared.** Fold 0 of every domain, 6 training sizes, both
+   arms (12 runs per domain, 60 in all), one run per card with nothing else on
+   it: the first six tasks of each of the ten arrays submitted at 11:08
+   (`pixel_cell.sbatch`). These are the only source of the "time for 5,000
+   epochs" figures. Their `hardware/<cell>.json` has no `shared_processes`
+   field (one process).
+2. **Folds 1 to 4, packed.** The pending fold 1 to 4 tasks of the ten arrays
+   were cancelled at 11:11 (none had started) and resubmitted as packs:
+   several runs train at once on one card, each as its own process into its
+   own output cell (`pixel_pack.sbatch` over
+   `image_small10_qwen_ep5000_<domain>_pixel_pack_manifest.csv`, written by
+   `make_pixel_pack_manifest.py`). Each run's `hardware/<cell>.json` records
+   `shared_processes` (the pack size), `mps`, the node and the card. Packed
+   runs' seconds are not timings.
+
+First rows checked at 11:42 (fold 0, depot sizes 3 and 4, hanoi sizes 3 to 6):
+5,000 epochs each, `stop_reason: epochs_exhausted`, 1,434 to 1,658 s.
+
+**Per-user limit.** The `gpu` partition's QoS (`gpu-part`) allows 7 GPUs per
+user, of any type.
+
+**Throughput probe** (`pack_probe.sbatch`: N copies of ROSAME-I 26 on one
+cell, 180 s each, total epochs per second; jobs 25141227 to 25141231 and, under
+MPS, 25141710 and 25141711):
+
+| Domain (card, cell) | 1 run | 2 runs | 4 runs | 2 runs, MPS | 4 runs, MPS | 6 runs, MPS |
+|---|---|---|---|---|---|---|
+| depot 70% (48 GB Ada, 3 trajectories) | 3.71 | 3.63 | 4.18 | 6.36 | 9.23 | |
+| gripper 70% (48 GB Ada, 3 trajectories) | 4.53 | 4.47 | 4.72 | | | |
+| blocksworld (48 GB Ada, 3 trajectories) | 6.31 | 5.97 | 6.66 | | | |
+| hanoi (RTX 4090, 3 trajectories) | 3.48 | 3.91 | 4.70 | | | |
+| npuzzle (RTX 4090, 8 trajectories) | 0.87 | 1.04 | 1.22 | 1.73 | 3.41 | 3.65 |
+
+GPU utilisation of a single run is 13% (npuzzle) to 63% (gripper), but
+without help two processes on one card take turns and the total barely moves
+(0.95x to 1.4x at 4 runs). Under an NVIDIA MPS daemon started by the job they
+overlap: npuzzle 3.9x at 4 runs and 4.2x at 6, depot 1.7x at 2 and 2.5x at 4.
+Every pack therefore runs under MPS. MPS was measured for npuzzle and depot
+only; the other three domains are packed on the same basis, since adding
+processes did not lower the total in any probe.
+
+**Pack sizes.** A run's memory is estimated as MiB per (trajectory x longest
+trajectory) from the highest peak the 600 s runs logged per domain
+(blocksworld 206, hanoi 171, npuzzle 57, depot 241, gripper 302); packs are
+filled first-fit under 46 GB (depot, gripper, blocksworld: 48 GB Ada cards) or
+21.5 GB (hanoi, npuzzle: RTX 4090 or 48 GB Ada), with a cap on processes:
+
+| Domain | Cap | Packs | Runs | Card constraint | Job |
+|---|---|---|---|---|---|
+| depot 70% | 3 | 12 of 2, 8 of 3 | 48 | `rtx_6000` | 25143346 |
+| gripper 70% | 3 | 19 of 2, 10 of 1 | 48 | `rtx_6000` | 25143347 |
+| blocksworld | 3 | 13 of 3, 4 of 2, 1 of 1 | 48 | `rtx_6000` | 25143348 |
+| hanoi | 4 | 24 of 2 | 48 | `rtx_4090\|rtx_6000` | 25143349 |
+| npuzzle | 6 | 5 of 6, 2 of 5, 2 of 4 | 48 | `rtx_4090\|rtx_6000`, 12 CPUs | 25143350 |
+
+Memory, not throughput, limits the packs of depot, gripper, blocksworld and
+hanoi. Queue order as before (`--nice` 0 depot and gripper, 10 blocksworld and
+hanoi, 20 npuzzle, for packs and timing tasks alike); packs have a 24 h limit;
+a requeued pack skips the runs whose rows exist.
+
+**New ETA** (written 12:05): timing sample about 60 GPU-hours left; packs about
+110 (npuzzle 118 unshared hours / 4, hanoi 42 / 1.9, depot 40 / 2, gripper
+36 / 1.4, blocksworld 23 / 1.6). About 170 GPU-hours on 7 slots: everything
+by about 14:00 to 20:00 on 2026-12-06; depot and gripper by about 04:00 to
+08:00 on 2026-12-06, if 48 GB cards are granted as slots free.
