@@ -117,3 +117,34 @@ ETA: 8 to 19 h after the server starts. If it starts tonight, results on
 2026-12-07 around midday.
 
 ## Step log
+
+### 2026-12-05 evening: copy, queue, connection
+
+- 19:13: serving job 25149570 (`vip-vlm-large`) submitted from
+  `projects/VIP-large-img`: `Qwen/Qwen3.8-27B-FP8` served as
+  `qwen3.8-27b-think`, `--reasoning-parser qwen3`, port 8003, constraint
+  `rtx_6000|rtx_pro_6000`, 12 h limit. Pending.
+- 19:37: hanoi on the cluster. Five cache-check corpora built there from its
+  first 20 problems (`benchmark/data/hanoi/cachecheck_{A..E}`; B, C and D
+  share A's `classification_cache` through a symlink, E has its own): 20
+  problems, 55 distinct interior images.
+- About 20:00: the coordinator, with the user's approval, raised the nice
+  value of the other session's pending 48 GB arrays; 25149570 became the
+  account's highest-priority pending job (reason `QOSMaxGRESPerUser`: it waits
+  for one of the account's 7 GPU slots).
+- **Failure:** the laptop's VPN dropped at about 22:02 and came back at 23:20.
+  The `tar` copy of gripper was cut off and npuzzle's never started
+  (blocksworld 19:56 and depot 21:08 had finished). A retrying `rsync` resumed
+  gripper by itself when the VPN returned (done 23:34).
+- **Failure (mine):** the same retry loop then failed 40 times on npuzzle
+  until 00:55, because `rsync` does not create the missing parent folder
+  `benchmark/data/npuzzle` on the cluster. Restarted with the folder created
+  first.
+- 00:55 on 2026-12-06: blocksworld, depot, gripper and hanoi verified on the
+  cluster against the laptop, files and bytes equal: 41,425 files /
+  156,481,839 bytes, 52,579 / 790,806,835, 51,428 / 887,279,648, 49,920 /
+  319,882,325.
+- Disk use of the home directory (detached `du`): `projects` 66 GB (62 GB of
+  it the old `VIP-vision-PDDL` checkout), `.conda` 65 GB, `.cache` 44 GB;
+  this run's folder 0.8 GB before gripper and npuzzle. The quota limit is not
+  readable from the account.
