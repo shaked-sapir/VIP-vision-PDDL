@@ -80,3 +80,21 @@ def test_the_checked_in_manifests_match_their_configs(name: str, configs: List[P
 
     assert symbolic == [[str(value) for value in row] for row in rows]
     assert pixel == [row[:4] for row in symbolic]
+
+
+def test_cell_rows_are_every_training_size_of_each_fold_row(tmp_path: Path) -> None:
+    from scripts.cluster_image.make_image_manifests import cell_rows, write_cell_manifest
+
+    config = tmp_path / "a.yaml"
+    config.write_text(yaml.safe_dump({
+        "run_name": "exp", "source": "image",
+        "shared": {"n_folds": 2, "num_trajectories": [10, 50]},
+        "domains": [{"domain_key": "hanoi", "data_dir": "benchmark/data/hanoi/c"}],
+    }))
+    rows = config_rows(config)
+
+    assert [(row[3], row[5]) for row in cell_rows(rows)] == [(0, 10), (0, 50), (1, 10), (1, 50)]
+    out = tmp_path / "cells.csv"
+    assert write_cell_manifest(rows, out) == 4
+    assert b"\r" not in out.read_bytes()
+    assert out.read_text().splitlines()[0].endswith(",config,num_trajectories")

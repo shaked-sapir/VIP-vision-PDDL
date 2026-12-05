@@ -105,9 +105,31 @@ def write_symbolic_manifest(rows: Sequence[SymbolicRow], out: Path) -> None:
         writer.writerows(rows)
 
 
+def cell_rows(rows: Sequence[SymbolicRow]) -> List[Tuple[str, str, str, int, str, int]]:
+    """One row per training size of each fold row's config, the fold row plus the size."""
+    sizes = {
+        config: [int(n) for n in yaml.safe_load(Path(config).read_text())["shared"]["num_trajectories"]]
+        for config in dict.fromkeys(row[4] for row in rows)
+    }
+    return [(*row, size) for row in rows for size in sizes[row[4]]]
+
+
+def write_cell_manifest(rows: Sequence[SymbolicRow], out: Path) -> int:
+    """Write the per-size rows of ``rows``; return their number."""
+    cells = cell_rows(rows)
+    with out.open("w", newline="") as handle:
+        writer = csv.writer(handle, lineterminator="\n")
+        writer.writerow((*SYMBOLIC_HEADER, "num_trajectories"))
+        writer.writerows(cells)
+    return len(cells)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--name", required=True, help="Stem of the two manifest files.")
+    parser.add_argument("--split-sizes", action="store_true",
+                        help="also write <name>_symbolic_cell_manifest.csv, one row per "
+                             "(domain, fold, training size), for symbolic_cell.sbatch")
     parser.add_argument("--config", type=Path, nargs="+", required=True)
     parser.add_argument("--out-dir", type=Path, default=OUT_DIR)
     parser.add_argument("--domains", nargs="*", default=None, metavar="DOMAIN_KEY")
@@ -120,6 +142,9 @@ def main() -> None:
     write_symbolic_manifest(rows, symbolic)
     write_manifest([row[:4] for row in rows], pixel)
     print(f"{len(rows)} rows -> {symbolic} and {pixel}")
+    if args.split_sizes:
+        cells = args.out_dir / f"{args.name}_symbolic_cell_manifest.csv"
+        print(f"{write_cell_manifest(rows, cells)} rows -> {cells}")
     for domain in dict.fromkeys(row[0] for row in rows):
         indices = [index for index, row in enumerate(rows) if row[0] == domain]
         print(f"  {domain}: --array={indices[0]}-{indices[-1]}")

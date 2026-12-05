@@ -700,6 +700,18 @@ def _safe_display_name(domain_key: str) -> str:
         return domain_key
 
 
+def selected_training_sizes(configured: List[int], selected: List[int]) -> List[int]:
+    """The configured training sizes that were selected, in configured order.
+
+    Raises:
+        ValueError: if a selected size is not one the config lists.
+    """
+    unknown = sorted(set(selected) - set(configured))
+    if unknown:
+        raise ValueError(f"training sizes {unknown} are not in the config's {configured}")
+    return [size for size in configured if size in selected]
+
+
 # ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
@@ -719,6 +731,9 @@ def _parse_args() -> argparse.Namespace:
                         "n_folds, so this selects which folds to run, it does not "
                         "change the split. One fold per job is how a repair run "
                         "recovers a cell without re-entering its finished folds.")
+    parser.add_argument("--only-num-trajectories", nargs="*", type=int, default=None,
+                        metavar="N", help="Run only these training sizes of the "
+                        "config's num_trajectories (default: all of them).")
     parser.add_argument("--only-mask", nargs="*", type=float, default=None,
                         metavar="P", help="Run only these masking_ps values "
                         "(default: the whole axis). One value per job is how a "
@@ -741,6 +756,9 @@ if __name__ == "__main__":
         config = apply_variant(config, variant, domains=args.domains)
     if args.only_fold is not None:
         config.setdefault("shared", {})["folds"] = args.only_fold
+    if args.only_num_trajectories is not None:
+        config["shared"]["num_trajectories"] = selected_training_sizes(
+            config["shared"]["num_trajectories"], args.only_num_trajectories)
     results = execute_run(
         config, dry_run=args.dry_run, selected_domains=args.domains,
         selected_masks=args.only_mask, selected_noises=args.only_noise,

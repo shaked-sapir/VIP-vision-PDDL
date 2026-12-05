@@ -78,3 +78,29 @@ def test_the_large_image_config_keeps_the_large_sweep_settings() -> None:
         if key not in {"ablations", "time_limit_seconds"}:
             assert image["pisam_milp"][key] == value, key
     assert image["pisam_milp"]["schema_nonempty"] == "pre_and_add"
+
+
+LARGE_QWEN = Path("benchmark/run_config_large_image_qwen.yaml")
+
+
+def test_the_large_qwen_config_is_the_stage_one_setup() -> None:
+    config = benchmark_runner._load_config(LARGE_QWEN)
+    shared = config["shared"]
+    simulated = benchmark_runner._load_config(LARGE_SIMULATED)["shared"]
+
+    assert shared["gt_setup"] == "init_final"
+    assert shared["test_states_rule"] == "min_distinct"
+    assert shared["pisam_milp"]["gt_anchoring"] == "all_gt_states"
+    assert shared["pisam_milp"]["schema_nonempty"] == "pre_and_add"
+    assert shared["algorithms"] == ["pisam_milp_loop", "pisam", "rosame_24", "rosame_milp_24"]
+    for key in ("n_folds", "cv_scheme", "num_trajectories", "learning_timeout_seconds",
+                "planning_timeout_seconds", "epochs", "rosame_convergence", "mip_traces",
+                "batch_size", "normalize_base_loss", "rosame_seed", "train_per_trajectory"):
+        assert shared[key] == simulated[key], key
+    assert [d["domain_key"] for d in config["domains"]] == ["blocksworld", "depot", "gripper", "hanoi"]
+
+
+def test_only_the_configured_training_sizes_can_be_selected() -> None:
+    assert benchmark_runner.selected_training_sizes([10, 50, 100], [100, 10]) == [10, 100]
+    with pytest.raises(ValueError, match="not in the config"):
+        benchmark_runner.selected_training_sizes([10, 50], [20])
