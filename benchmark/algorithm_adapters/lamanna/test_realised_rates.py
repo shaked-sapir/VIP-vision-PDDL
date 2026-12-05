@@ -197,3 +197,17 @@ def test_a_gt_in_the_corpus_raw_dialect_is_read_in_the_domains_spelling(layout):
     gt_path.write_text(GT.replace("pick_up", "pick-up"))
     rates = realised_rates(prepared, BLOCKS_DOMAIN, gt_trajectory_lookup(data_dir))
     assert (rates.n_masked, rates.n_flipped) == (1, 2)
+
+
+def test_an_uncounted_setup_leaves_its_endpoint_states_out(layout):
+    from src.utils.gt_setup import GtSetup
+
+    data_dir, prepared = layout
+    lookup = gt_trajectory_lookup(data_dir)
+    interior = realised_rates(prepared, BLOCKS_DOMAIN, lookup, GtSetup.INIT_FINAL)
+    assert (interior.n_states, interior.n_atoms) == (1, N_ATOMS)
+    assert (interior.n_masked, interior.n_flipped) == (0, 2)
+
+    corruption = realised_corruption(prepared, BLOCKS_DOMAIN, lookup, GtSetup.INIT_FINAL)
+    assert corruption.frame0.n_states == 0 and corruption.later_frames.n_states == 1
+    assert corruption.n_flipped_with_next == 0

@@ -4,6 +4,7 @@
     <corpus>/training/image_trajectories/problemN/  image pool: pddl, GT json, frames,
                                                     inferred .trajectory + .masking_info
     <corpus>/gt_trajectories/problemN/              the GT trajectory
+    <corpus>/classification_cache/                  per-image VLM classification results
 
 A simulated run reads the symbolic pool, an image run reads the image pool,
 and neither reads across. Normalizing an image pool writes its text files to
@@ -13,11 +14,13 @@ and neither reads across. Normalizing an image pool writes its text files to
 from __future__ import annotations
 
 from pathlib import Path
+from typing import List
 
 POOL_SUBPATH = Path("training") / "trajectories"
 IMAGE_POOL_SUBPATH = Path("training") / "image_trajectories"
 IMAGE_POOL_NORMALIZED_SUBPATH = Path("training") / "image_trajectories_normalized"
 GT_SUBPATH = Path("gt_trajectories")
+CLASSIFICATION_CACHE_SUBPATH = Path("classification_cache")
 
 #: Directory names an image problem folder may sit under.
 IMAGE_POOL_DIR_NAMES = frozenset({IMAGE_POOL_SUBPATH.name, IMAGE_POOL_NORMALIZED_SUBPATH.name})
@@ -35,6 +38,11 @@ def frames_dir(image_problem_dir: Path) -> Path:
     if image_problem_dir.parent.name == IMAGE_POOL_NORMALIZED_SUBPATH.name:
         return image_problem_dir.parent.parent / IMAGE_POOL_SUBPATH.name / image_problem_dir.name
     return image_problem_dir
+
+
+def pool_problem_dirs(pool: Path) -> List[Path]:
+    """The problem folders of a pool in the order fold splits index them."""
+    return sorted(d for d in Path(pool).iterdir() if d.is_dir())
 
 
 def problem_files(problem_name: str) -> tuple[str, str]:

@@ -69,6 +69,8 @@ from benchmark.evaluation.cfm.cfm_quality_analysis import generate_cfm_quality_a
 from benchmark.evaluation.cfm.cfm_quality_table import generate_cfm_quality_table
 from benchmark.evaluation.experiment_report import generate_experiment_report
 from benchmark.experiment_running_helpers.data_source import ImageDataSource, SimulatedDataSource
+from benchmark.image_variant_config import add_variant_arguments, apply_variant, requested_variant
+from src.utils.gt_setup import GtSetup
 from src.observation_degradation.masking import MaskingType
 from src.observation_degradation.noising import NoisingType
 from src.plan_denoising.milp_denoiser.config import (
@@ -274,10 +276,11 @@ def _cell_experiment_paths(run_name: str, cell: dict) -> Tuple[str, str]:
 # Data source construction
 # ---------------------------------------------------------------------------
 
-def _build_data_source(source: str, sim_cfg: dict, data_dir: Path, cell: dict):
-    """Construct the DataSource for a cell."""
+def _build_data_source(source: str, sim_cfg: dict, data_dir: Path, cell: dict,
+                       gt_setup: GtSetup = GtSetup.INIT):
+    """Construct the DataSource for a cell; ``gt_setup`` applies to an image source."""
     if source == "image":
-        return ImageDataSource()
+        return ImageDataSource(gt_setup=gt_setup)
 
     gt_paths = _discover_gt_trajectories(data_dir)
     return SimulatedDataSource(
@@ -303,6 +306,7 @@ _PASSTHROUGH_KEYS = {
     "max_search_nodes", "search_mode", "node_choosing_strategy",
     "conflict_group_strategy", "fluent_branch_mode",
     "normalize", "force_normalize", "events_tracing", "resume",
+    "test_states_rule",
 }
 
 # Shared-config keys forwarded to the BASELINE RUNNERS rather than to main().
@@ -328,13 +332,19 @@ _RUNNER_KWARG_KEYS = {
     # NOLAM: the flip probability it is given ("oracle" = the fold's realised
     # rate, or a pinned float), its negative-precondition variant, and its seed.
     "nolam_noise", "nolam_allow_neg_precs", "nolam_seed", "nolam_log_space",
+    # The run's GT setup (src/utils/gt_setup.py): the endpoint states the arms
+    # that fix states of their own (a MILP, a CV anchor) fix. Absent = each
+    # arm's own anchors, as before setups.
+    "gt_setup",
 }
 
 
 # Shared-config keys read by this runner itself, never forwarded to main().
 _GATE_KEY = "baseline_regime_gate"
 _GATE_MODES = ("strict", "off")
-_RUN_LEVEL_KEYS = {_GATE_KEY}
+#: The GT setup of an image run's data (src/utils/gt_setup.py); builds the data source.
+_GT_SETUP_KEY = "gt_setup"
+_RUN_LEVEL_KEYS = {_GATE_KEY, _GT_SETUP_KEY}
 
 
 def _gate_is_strict(shared: dict) -> bool:
@@ -649,7 +659,10 @@ def execute_run(
             if not data_dir.exists():
                 raise FileNotFoundError(f"data_dir not found: {data_dir}")
 
-            data_source = _build_data_source(source, simulation_config, data_dir, cell)
+            data_source = _build_data_source(
+                source, simulation_config, data_dir, cell,
+                gt_setup=GtSetup.parse(shared.get(_GT_SETUP_KEY)),
+            )
 
             regime = _cell_regime(source, cell, data_dir)
             cell_kwargs = _gate_cell_baselines(shared_experiment_kwargs, regime, gate_strict)
@@ -687,6 +700,18 @@ def _safe_display_name(domain_key: str) -> str:
         return domain_key
 
 
+def selected_training_sizes(configured: List[int], selected: List[int]) -> List[int]:
+    """The configured training sizes that were selected, in configured order.
+
+    Raises:
+        ValueError: if a selected size is not one the config lists.
+    """
+    unknown = sorted(set(selected) - set(configured))
+    if unknown:
+        raise ValueError(f"training sizes {unknown} are not in the config's {configured}")
+    return [size for size in configured if size in selected]
+
+
 # ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
@@ -706,6 +731,9 @@ def _parse_args() -> argparse.Namespace:
                         "n_folds, so this selects which folds to run, it does not "
                         "change the split. One fold per job is how a repair run "
                         "recovers a cell without re-entering its finished folds.")
+    parser.add_argument("--only-num-trajectories", nargs="*", type=int, default=None,
+                        metavar="N", help="Run only these training sizes of the "
+                        "config's num_trajectories (default: all of them).")
     parser.add_argument("--only-mask", nargs="*", type=float, default=None,
                         metavar="P", help="Run only these masking_ps values "
                         "(default: the whole axis). One value per job is how a "
@@ -716,14 +744,21 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--domains", nargs="*", default=None, metavar="DOMAIN_KEY",
                         help="Subset of domain_keys to run (space-separated). "
                              "Omit to run all domains in the config.")
+    add_variant_arguments(parser)
     return parser.parse_args()
 
 
 if __name__ == "__main__":
     args = _parse_args()
     config = _load_config(args.config)
+    variant = requested_variant(args)
+    if variant is not None:
+        config = apply_variant(config, variant, domains=args.domains)
     if args.only_fold is not None:
         config.setdefault("shared", {})["folds"] = args.only_fold
+    if args.only_num_trajectories is not None:
+        config["shared"]["num_trajectories"] = selected_training_sizes(
+            config["shared"]["num_trajectories"], args.only_num_trajectories)
     results = execute_run(
         config, dry_run=args.dry_run, selected_domains=args.domains,
         selected_masks=args.only_mask, selected_noises=args.only_noise,

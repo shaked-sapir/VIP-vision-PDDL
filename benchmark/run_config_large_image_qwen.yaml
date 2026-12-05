@@ -1,0 +1,81 @@
+# Large-corpora image experiment, stage 1: blocksworld, depot, gripper, hanoi
+# classified by Qwen3.8-27B with thinking on, under the init+final GT setup
+# (the setup fixed on 2026-12-04, docs/image-experiments-action-items.md).
+#
+# The `shared` block is run_config_large_image.yaml's with these differences:
+# `gt_setup: init_final`, the training sizes of run_config_large.yaml, and
+# `pisam_milp.gt_anchoring: all_gt_states` (fixes the setup's two states).
+# Every problem of each corpus holds inferred files, so every size can run.
+#
+# Run with:
+#   python -m benchmark.benchmark_runner --config benchmark/run_config_large_image_qwen.yaml --dry-run
+#
+# On the cluster: scripts/cluster_image/README.md, "Large corpora, Qwen,
+# init+final". Step log and report: docs/image-experiments-large-qwen.md.
+
+run_name: large-corpora__image__vlm=qwen3.8-27b__reason=on__fs=shared__setup=init_final
+source: image
+
+shared:
+  n_folds: 5
+  cv_scheme: kfold                        # disjoint test stripes: 2000 train / 500 test of 2500
+  gt_setup: init_final                    # states 0 and T of every training trajectory are GT
+  num_trajectories: [10, 50, 100, 500, 2000]
+  gt_rates: [0]
+  learning_timeout_seconds: 3600
+  planning_timeout_seconds: 60
+  search_mode: dfs
+  node_choosing_strategy: model_patch_first
+  model_constraint_weight: 0.0
+  conflict_group_strategy: largest
+  fluent_branch_mode: single
+  events_tracing: false
+  test_states_rule: min_distinct          # S_test rule: min_distinct (a walk continues past the goal to 5 distinct states) | plan_only (short walks dropped; pre-2026-12 files)
+  normalize: false                        # cells read training/image_trajectories/ as it is
+  resume: true
+  algorithms: [pisam_milp_loop, pisam, rosame_24, rosame_milp_24]
+  baseline_regime_gate: strict
+  batch_size: 128
+  normalize_base_loss: true
+  rosame_seed: 8800
+  train_per_trajectory: false
+  epochs: 2000                            # a ceiling; the convergence rule or the timeout ends a run
+  agreement_stop:                         # blank = agreement is recorded, never a stop rule
+  rosame_convergence:
+    window: 10
+    min_improvement: 0.002
+    patience: 3
+    min_epochs: 50
+  mip_traces: 4
+
+  # benchmark/milp_configs/npisam_schema_nonempty_large.yaml with one solve
+  # capped at 60 s.
+  pisam_milp:
+    eq16: off
+    lambda_pre: 0.4
+    gt_anchoring: all_gt_states           # fixes the setup's two states
+    schema_nonempty: pre_and_add
+    solver: cpsat
+    time_limit_seconds: 60                # cap for ONE solve
+    sampler: random
+    subset_size: 4
+    learner_input: subset_only
+    pool_policy: frozen
+    co_sample_conflicts: off
+    w_prior: tiebreak
+    seed: 42
+    stop:
+      budget_seconds:                     # blank = inherit learning_timeout_seconds
+      no_improvement_rounds: auto         # ceil(7 * ln C(L, 4)): 38 / 87 / 107 / 152 / 191
+      stop_on_perfect_fit: true
+      max_rounds:
+      stop_on_fixpoint: true
+    eval:
+      effect_mismatch_weight: 1.0
+      inapplicability_weight: 1.0
+
+domains:
+  - {domain_key: blocksworld, data_dir: "benchmark/data/blocksworld/large2500__vlm=qwen3.8-27b__reason=on__fs=shared__setup=init_final"}
+  - {domain_key: depot, data_dir: "benchmark/data/depot/large2500__vlm=qwen3.8-27b__reason=on__fs=shared__setup=init_final"}
+  - {domain_key: gripper, data_dir: "benchmark/data/gripper/large2500__vlm=qwen3.8-27b__reason=on__fs=shared__setup=init_final"}
+  - {domain_key: hanoi, data_dir: "benchmark/data/hanoi/large2500__vlm=qwen3.8-27b__reason=on__fs=shared__setup=init_final"}

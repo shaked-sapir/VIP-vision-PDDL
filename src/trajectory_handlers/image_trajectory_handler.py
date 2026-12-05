@@ -8,7 +8,7 @@ producing one lives in src/trace_generation/.
 import os
 from abc import ABC, abstractmethod
 from pathlib import Path
-from typing import List
+from typing import Dict, List
 
 from pddl_plus_parser.models import Domain
 
@@ -22,6 +22,7 @@ from src.trajectory_handlers.frame_classification import (
     FrameClassifier,
     SequentialFrameClassifier,
 )
+from src.utils.gt_setup import GtSetup
 from src.utils.masking import save_masking_info
 from src.utils.pddl_gym import multi_replace_predicate
 from src.utils.pddl_trajectory import build_trajectory_file
@@ -53,15 +54,20 @@ class ImageTrajectoryHandler(ABC):
     fluent_classifier: FluentClassifier
     domain: Domain
 
-    def __init__(self, domain_name: str, frame_classifier: FrameClassifier = None):
+    def __init__(self, domain_name: str, frame_classifier: FrameClassifier = None,
+                 unclassified_gt_setup: GtSetup = GtSetup.NONE):
         """Args:
             domain_name: The domain this handler serves.
             frame_classifier: How a window's frames are turned into predicate
                 dicts. Defaults to one call at a time; pass a
                 :class:`ConcurrentFrameClassifier` to issue them together.
                 Either way the result is one dict per frame, in frame order.
+            unclassified_gt_setup: The endpoint frames this setup gives as
+                ground truth are not classified; their states are written
+                with every predicate unknown.
         """
         self.domain_name = domain_name
+        self.unclassified_gt_setup = unclassified_gt_setup
         self.object_detector = None
         self.fluent_classifier = None
         self.seq_idx_format = '04d'
@@ -130,20 +136,17 @@ class ImageTrajectoryHandler(ABC):
         With the problem's own frame 0 as the example, state 0 is that frame's GT
         facts and frames 1..T are classified. With an external example
         (``example_dir``), frame 0 is classified like every other frame.
+        Endpoint frames given by ``unclassified_gt_setup`` are not classified.
         """
         external_example = getattr(self.fluent_classifier, "example_dir", None) is not None
         first_frame = 0 if external_example else 1
 
         # Phase 1: every frame's predicates, in frame order. classify(frame_i)
         # reads only frame i, so this is where the strategy applies.
-        frame_paths = [
-            self.get_image_path_by_index(images_path, i)
-            for i in range(first_frame, len(ground_actions) + 1)
-        ]
-        classified = self.frame_classifier.classify_frames(
-            self.fluent_classifier, frame_paths)
-        initial_predicates = classified[0] if external_example else None
-        frame_predicates = classified[1:] if external_example else classified
+        predicates_by_frame = self._predicates_by_frame(
+            images_path, first_frame, num_states=len(ground_actions) + 1)
+        initial_predicates = predicates_by_frame.get(0)
+        frame_predicates = [predicates_by_frame[i] for i in range(1, len(ground_actions) + 1)]
 
         # Phase 2: assembly. Indexed, so completion order cannot reach the
         # trajectory even when phase 1 ran concurrently.
@@ -186,6 +189,23 @@ class ImageTrajectoryHandler(ABC):
             current_state_predicates = next_state_predicates
 
         return imaged_trajectory
+
+    def _predicates_by_frame(self, images_path: Path, first_frame: int,
+                             num_states: int) -> Dict[int, dict]:
+        """Predicates of frames ``first_frame..num_states-1`` by frame index.
+
+        Frames ``unclassified_gt_setup`` gives are not sent to the classifier
+        and carry its ``unobserved()`` dict.
+        """
+        skipped = {
+            i for i in self.unclassified_gt_setup.state_indices(num_states) if i >= first_frame}
+        classified_indices = [i for i in range(first_frame, num_states) if i not in skipped]
+        classified = self.frame_classifier.classify_frames(
+            self.fluent_classifier,
+            [self.get_image_path_by_index(images_path, i) for i in classified_indices])
+        predicates = dict(zip(classified_indices, classified))
+        predicates.update({i: self.fluent_classifier.unobserved() for i in skipped})
+        return predicates
 
     def image_trajectory_pipeline(self, problem_name: str, actions: List[str],
                                    images_path: Path) -> List[dict]:

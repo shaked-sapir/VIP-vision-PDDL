@@ -36,7 +36,8 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from benchmark.backfill_common import (
-    find_problem_pddl,
+    cell_test_problems,
+    find_row_model,
     is_cell_dir,
     merge_row,
     resolve_data_dir,
@@ -56,17 +57,6 @@ _OUTCOME_FIELDS = (
 def is_unclassified(record: dict) -> bool:
     """True when every recorded planning outcome is exactly zero."""
     return all(record.get(field) == 0.0 for field in _OUTCOME_FIELDS)
-
-
-def _test_problems(cell: Path, problem_dir: Path) -> List[str]:
-    fold_info = json.loads((cell / "fold_info.json").read_text())
-    paths = (find_problem_pddl(problem_dir, name) for name in fold_info.get("test_problems", []))
-    return [str(path) for path in paths if path is not None]
-
-
-def _row_model(cell: Path, algorithm: str) -> Optional[Path]:
-    """The saved model of one ``fold_result.json`` row."""
-    return next(iter(sorted(cell.rglob(f"learned_domain_{algorithm}.pddl"))), None)
 
 
 def _solution_model(metrics_file: Path, solution_index: int) -> Optional[Path]:
@@ -92,7 +82,7 @@ def repair_cell(cell: Path, problem_dir: Path, timeout: int, dry_run: bool) -> D
     fold_result = cell / FOLD_RESULT_FILENAME
     if not fold_result.exists():
         return counts
-    problems = _test_problems(cell, problem_dir)
+    problems = cell_test_problems(cell, problem_dir)
     if not problems:
         return counts
 
@@ -104,7 +94,7 @@ def repair_cell(cell: Path, problem_dir: Path, timeout: int, dry_run: bool) -> D
             if not is_unclassified(row):
                 continue
             counts["rows"] += 1
-            model = _row_model(cell, row["algorithm"])
+            model = find_row_model(cell, row["algorithm"])
             if model is None:
                 counts["no_model"] += 1
                 continue
