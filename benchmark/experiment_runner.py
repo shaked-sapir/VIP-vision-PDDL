@@ -335,6 +335,7 @@ def main(
         run_params["p_noise"] = data_source.noising_p
         run_params["masking_strategy"] = data_source.masking_strategy.value
         run_params["noising_strategy"] = data_source.noising_strategy.value
+        run_params["simulation_seed"] = data_source.seed
     if evaluation_results_dir is not None:
         run_params_path = evaluation_results_dir / "run_params.json"
         existing_params = read_json_or_none(run_params_path) if resume else None

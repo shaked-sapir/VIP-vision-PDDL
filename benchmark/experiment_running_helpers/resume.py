@@ -36,7 +36,7 @@ _RENAMED_PARAMS = {
 }
 
 #: Keys compared only when the saved run recorded them (added after older runs).
-_OPTIONAL_PARAMS = frozenset({"baseline_params", "skipped_baselines"})
+_OPTIONAL_PARAMS = frozenset({"baseline_params", "skipped_baselines", "simulation_seed"})
 
 #: What a run_params.json written before the key existed is read as holding.
 _VALUE_WHEN_ABSENT = {"test_states_rule": "plan_only"}

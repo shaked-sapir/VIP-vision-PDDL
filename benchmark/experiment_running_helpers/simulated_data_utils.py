@@ -17,6 +17,7 @@ from src.observation_degradation.masking import MaskingType
 from src.observation_degradation.noising import NoisingType
 from src.observation_degradation.predicate_masking import PredicateMasker
 from src.observation_degradation.predicate_noising import PredicateNoiser
+from src.utils.gt_setup import GtSetup
 from src.utils.pddl_state import ground_observation_completely
 from src.utils.pddl_trajectory import parse_trajectory_with_declared_types
 
@@ -109,6 +110,7 @@ def prepare_simulated_observations(
     noising_p: float = 0.15,
     seed: int = 42,
     problem_paths: Optional[List[Path]] = None,
+    gt_setup: GtSetup = GtSetup.INIT,
 ) -> Tuple[List[Observation], Dict[int, Set[int]]]:
     """Load GT trajectories and inject synthetic masking + noise.
 
@@ -128,15 +130,16 @@ def prepare_simulated_observations(
             aligned with ``gt_trajectory_paths``. Supplies the declared object
             table; see :func:`load_gt_observation` for what goes wrong without
             it. ``None`` falls back to inferring objects from the trajectory.
+        gt_setup: The endpoint states of every trajectory left as ground truth.
 
     Returns:
         A two-tuple:
           - ``observations``: List of Observation objects with synthetic
             masking and noise applied.
           - ``gt_source_indices_by_obs``: Dict mapping each observation index
-            to the set of component indices whose source state is ground truth.
-            In simulated mode only the initial state (index 0) is GT — it is
-            also left unmasked and un-noised in the observation data.
+            to the 0-based indices of its ground-truth states: the endpoint
+            states ``gt_setup`` gives, which are also left unmasked and
+            un-noised in the observation data.
     """
     domain = DomainParser(domain_path, partial_parsing=True).parse_domain()
 
@@ -163,14 +166,14 @@ def prepare_simulated_observations(
             problem_paths[obs_idx] if problem_paths else None,
         )
         noisy_obs, _masking_info, flips = create_bounded_noisy_observation(
-            gt_obs, masker, noiser, obs_idx=obs_idx,
+            gt_obs, masker, noiser, obs_idx=obs_idx, gt_setup=gt_setup,
         )
         observations.append(noisy_obs)
         print(f"  trajectory {obs_idx} ({traj_path.name}): {len(flips)} fluents flipped")
 
-    # Only component 0's source state (t=0) is GT — preserved above, not corrupted.
     gt_source_indices_by_obs: Dict[int, Set[int]] = {
-        obs_idx: {0} for obs_idx in range(len(observations))
+        obs_idx: gt_setup.state_indices(len(observation.components) + 1)
+        for obs_idx, observation in enumerate(observations)
     }
 
     print(f"  Total observations: {len(observations)}")

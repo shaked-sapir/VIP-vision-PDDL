@@ -4,12 +4,13 @@ Pipeline
 --------
 Given a fully ground-truth observation, this module produces a degraded
 copy by:
-  1. Leaving the initial state (t=0) untouched — trusted GT, matching
-     ``gt_rate=0`` file-based experiments.
-  2. Masking a subset of fluents in all later states (making them invisible
+  1. Leaving the endpoint states the GT setup gives untouched — trusted GT,
+     matching ``gt_rate=0`` file-based experiments. The default setup gives
+     the initial state (t=0) only.
+  2. Masking a subset of fluents in every other state (making them invisible
      to the learner).
   3. Flipping the polarity of a subset of the *remaining* (visible) fluents
-     in those later states.
+     in those states.
   4. Applying selective frame-axiom propagation from GT states (matching
      the non-simulated preprocessing pipeline).
 
@@ -25,6 +26,7 @@ from pddl_plus_parser.models import Observation
 from src.plan_denoising.typings import FluentLevelPatch
 from src.observation_degradation.predicate_masking import PredicateMasker
 from src.observation_degradation.predicate_noising import PredicateNoiser
+from src.utils.gt_setup import GtSetup
 from src.utils.pddl_state import copy_observation_linked, flip_fluent_in_state
 from src.utils.pddl_trajectory import propagate_frame_axioms_in_memory
 
@@ -34,11 +36,13 @@ def create_bounded_noisy_observation(
     masker: PredicateMasker,
     noiser: PredicateNoiser,
     obs_idx: int,
+    gt_setup: GtSetup = GtSetup.INIT,
 ) -> Tuple[Observation, List[Set], Set[FluentLevelPatch]]:
     """Inject bounded masking and polarity noise into a GT observation.
 
-    The initial state (index 0) is preserved as ground truth: no masking and
-    no polarity flips are applied there.  All subsequent states are degraded.
+    The endpoint states ``gt_setup`` gives are preserved as ground truth: no
+    masking and no polarity flips are applied there.  Every other state is
+    degraded.
 
     Args:
         gt_observation: A fully ground-truth observation (no masking applied).
@@ -47,18 +51,20 @@ def create_bounded_noisy_observation(
         obs_idx: The observation index to embed in each ``FluentLevelPatch``
             (must match the index used when passing the observation to the
             conflict search).
+        gt_setup: The endpoint states left as ground truth.
 
     Returns:
         A three-tuple:
           - ``noisy_obs``: Deep copy of the observation with masking and
-            polarity flips applied to states t>=1 only.  Consecutive components
+            polarity flips applied to the states the setup does not give.
+            Consecutive components
             share the same boundary state object (shared-state invariant is
             preserved).
           - ``masking_info``: ``list[set[GroundedPredicate]]`` with one entry
             per state (N+1 total), matching the format of ``save_masking_info``.
-            The entry for the initial state is always empty.
+            The entry of a ground-truth state is always empty.
           - ``ground_truth_flips``: ``set[FluentLevelPatch]`` recording every
-            injected polarity flip (never on the initial state).  Compare this
+            injected polarity flip (never on a ground-truth state).  Compare this
             against the conflict search's proposed patches to compute
             precision/recall.
     """
@@ -71,10 +77,10 @@ def create_bounded_noisy_observation(
 
     masking_info: List[Set] = []
     ground_truth_flips: Set[FluentLevelPatch] = set()
+    gt_state_indices = gt_setup.state_indices(len(states))
 
     for state_idx, state in enumerate(states):
-        if state_idx == 0:
-            # Initial state is trusted GT (same as gt_rate=0 file-based runs).
+        if state_idx in gt_state_indices:
             masking_info.append(set())
             continue
 
@@ -97,9 +103,8 @@ def create_bounded_noisy_observation(
                 fluent=fluent_str,
             ))
 
-    # Step 3: frame-axiom propagation from GT states (state 0 only for
-    # gtrate0), matching the non-simulated preprocessing pipeline.
-    gt_state_indices = {0}
+    # Step 3: frame-axiom propagation from GT states, matching the
+    # non-simulated preprocessing pipeline.
     fa_corrections = propagate_frame_axioms_in_memory(
         noisy_obs, masking_info, gt_state_indices,
     )

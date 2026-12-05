@@ -650,8 +650,8 @@ def run_single_fold(
         # Save fold metadata with test problem names
         save_fold_metadata(fold_work_dir, prepared_trajectories, fold, num_trajectories, gt_rate, test_problem_paths)
 
-        # An image fold carries no nominal mask/noise rate; measure the realised
-        # one against the corpus GT and record it beside the fold's metadata.
+        # Measure the fold's realised mask/noise rate against the corpus GT (an
+        # image fold has no nominal one) and record it beside the fold's metadata.
         if data_source.gt_lookup is not None:
             record_fold_corruption(
                 fold_work_dir, prepared_trajectories, domain_ref_path,

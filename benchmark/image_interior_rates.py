@@ -16,7 +16,7 @@ import json
 from collections import defaultdict
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import Dict, List, Mapping, Sequence, Tuple
 
 from benchmark.algorithm_adapters.lamanna.realised_rates import (
     _aligned_states,
@@ -71,10 +71,23 @@ def inferred_trajectories(data_dir: Path) -> List[Tuple[Path, Path, Path]]:
 
 def tally_corpus(data_dir: Path, domain_file: Path) -> Dict[str, Dict[str, PredicateTally]]:
     """``{frame class: {predicate name: tally}}`` over the corpus's classified problems."""
+    return tally_trajectories(
+        inferred_trajectories(data_dir), domain_file, gt_trajectory_lookup(data_dir))
+
+
+def tally_trajectories(
+    trajectories: Sequence[Tuple], domain_file: Path, gt_lookup: Mapping[str, Path]
+) -> Dict[str, Dict[str, PredicateTally]]:
+    """``{frame class: {predicate name: tally}}`` over the given observations.
+
+    Args:
+        trajectories: ``(trajectory, masking_info | None, problem_pddl, ...)`` tuples.
+        domain_file: The reference domain.
+        gt_lookup: ``{problem name: GT .trajectory}``.
+    """
     tallies: Dict[str, Dict[str, PredicateTally]] = {
         INTERIOR: defaultdict(PredicateTally), ENDPOINT: defaultdict(PredicateTally)}
-    aligned = _aligned_states(inferred_trajectories(data_dir), domain_file,
-                              gt_trajectory_lookup(data_dir))
+    aligned = _aligned_states(trajectories, domain_file, gt_lookup)
     for _problem, observed_states, truth_states in aligned:
         last = len(observed_states) - 1
         for index, (observed, truth) in enumerate(zip(observed_states, truth_states)):
