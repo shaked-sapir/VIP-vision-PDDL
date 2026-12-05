@@ -12,6 +12,7 @@
 ###   VIP_PROBE_ARM      registry key (default rosame_i_26)
 ###   VIP_PX_SOURCE_ROOT frozen source tree (default benchmark/running_results_image_src)
 ###   VIP_PROBE_OUT      scratch out prefix (default benchmark/running_results_pack_probe)
+###   VIP_PROBE_MPS=1    run the levels under an NVIDIA MPS daemon started by this job
 #SBATCH --partition main
 #SBATCH --job-name vip-pack-probe
 #SBATCH --output logs/%x-%j.out
@@ -36,6 +37,13 @@ export OMP_NUM_THREADS=2 MKL_NUM_THREADS=2
 
 echo "node=$(hostname) domain=${DOMAIN} cell=${CELL} arm=${ARM} resize=${RESIZE} seconds=${SECONDS_EACH} cpus=${SLURM_CPUS_PER_TASK:-?}"
 nvidia-smi --query-gpu=name,memory.total --format=csv,noheader
+
+if [ "${VIP_PROBE_MPS:-0}" = "1" ]; then
+  export CUDA_MPS_PIPE_DIRECTORY="/tmp/mps_pipe_${SLURM_JOB_ID}" CUDA_MPS_LOG_DIRECTORY="/tmp/mps_log_${SLURM_JOB_ID}"
+  mkdir -p "$CUDA_MPS_PIPE_DIRECTORY" "$CUDA_MPS_LOG_DIRECTORY"
+  nvidia-cuda-mps-control -d && echo "MPS daemon started" || echo "MPS daemon failed to start"
+  trap 'echo quit | nvidia-cuda-mps-control 2>/dev/null || true' EXIT
+fi
 
 for LEVEL in ${VIP_PROBE_LEVELS:-1 2 4}; do
   GPU_LOG="${OUT}/gpu_L${LEVEL}.csv"; mkdir -p "${OUT}"
