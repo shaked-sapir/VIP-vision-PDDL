@@ -16,7 +16,8 @@
 ### of one problem read together, default 4), VIP_SKIP_GT (default init_final),
 ### VIP_CLAIM_TIMEOUT (seconds, default 1800), VIP_PROBLEMS_FILE (a list of
 ### problem folder names instead of the whole pool), VIP_STAGE (warm | infer |
-### both, default both).
+### both, default both), VIP_START_AT (epoch seconds; the task sleeps until
+### then, so tasks submitted apart start their requests together).
 #SBATCH --partition main
 #SBATCH --job-name vip-classify-cached
 #SBATCH --output logs/%x-%A_%a.out
@@ -60,6 +61,11 @@ else
 fi | awk -v n="${SHARDS}" -v i="${SHARD}" 'NF && (NR - 1) % n == i' > "${SELECTION}"
 
 echo "node=$(hostname) commit=$(cat PINNED_COMMIT 2>/dev/null || echo unpinned) domain=${DOMAIN} vendor=${VENDOR} base_url=${VIP_LLM_BASE_URL} data_dir=${DATA_DIR} shard=${SHARD}/${SHARDS} problems=$(wc -l < "${SELECTION}") stage=${STAGE}"
+
+if [ -n "${VIP_START_AT:-}" ] && [ "$(date +%s)" -lt "${VIP_START_AT}" ]; then
+  sleep "$(( VIP_START_AT - $(date +%s) ))"
+fi
+echo "requests start at $(date +%H:%M:%S)"
 
 if [ "${STAGE}" != "infer" ]; then
   WARM_FROM=(--all)
