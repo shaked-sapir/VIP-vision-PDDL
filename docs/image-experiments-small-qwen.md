@@ -596,3 +596,71 @@ resized pixel rows carry the size ("res 420").
 - One seed per cell.
 - Qwen object detection was not run: the classifier is given the problem's
   declared objects.
+
+## 5,000-epoch rerun of the ROSAME-I 26 arms, no time limit (user request, 2026-12-05)
+
+Purpose: check that the pixel arms' failures (depot and gripper at 0% solved,
+npuzzle with MILP at 0%) are not an artefact of the 600 s clock, and measure
+how long 5,000 epochs take.
+
+### What runs
+
+Both arms (`rosame_i_26`, `rosame_i_milp_26`) on the same frozen folds and
+inputs as the 600 s rows, at the same image size (original for blocksworld,
+hanoi, npuzzle; `--resize 420` for depot and gripper), one seed:
+`--epochs 5000 --budget-mode fixed --learn-timeout 1000000 --row-tag budget=none`.
+
+- `--ignore-budget` is an alias of `--budget-mode fixed`: it skips the
+  pre-flight that lowers the epoch count, but the training loop still stops
+  at `--learn-timeout`. "No time limit" is therefore a learn timeout no run
+  can reach (1,000,000 s). A MILP solve keeps its 60 s cap (the cap is the
+  smaller of 60 s and the remaining budget, which is now never binding).
+- The runner's label does not carry the timeout, so these rows would be named
+  like the 600 s rows. New `backfill_baseline.py --row-tag TAG` appends
+  `__TAG` to every row label of a run (test in `test_backfill_out_root.py`).
+  Labels: `ROSAME-I_26__res=<native|420>__ep=5000__mode=fixed__budget=none`
+  and the same for `ROSAME-I_MILP_26`.
+- One run per task and per GPU: `scripts/cluster_image/pixel_cell.sbatch`
+  over `image_small10_qwen_ep5000_pixel_cell_manifest.csv` (300 rows: domain,
+  arm, cell). A task whose row exists does nothing, so a preempted task loses
+  at most its own run. Out roots, one per domain and arm (two arms never
+  write one output cell):
+  `benchmark/running_results_small10_pixel26_ep5000_<domain>_<arm>`. Each
+  task writes `hardware/<cell>.json` there (node, card, peak GPU memory, wall
+  seconds).
+- Card type per domain as for the 600 s rows: `rtx_6000` (48 GB Ada) for
+  blocksworld, depot, gripper; `rtx_4090` for hanoi and npuzzle
+  (`cs-4090-09` excluded).
+- Deployed to a new folder, `bgu:projects/VIP-small10-ep5000`, because
+  `projects/VIP-small10` still has the queued original-size arrays. The new
+  folder reads the frozen folds, corpora and normalisation caches of
+  `projects/VIP-small10` and writes nothing there.
+
+### Plan and ETA (written before submitting, 10:40)
+
+Expected minutes per run, from the 600 s rows' epoch rates (5000 / epochs x
+10 min), by training size 3 to 8:
+
+| Domain | ROSAME-I 26 | ROSAME-I 26+MILP | Runs | GPU-hours |
+|---|---|---|---|---|
+| depot 70% | 23 to 41 (mean 32) | 59 to 77 (mean 68) | 60 | 50 |
+| gripper 70% | 19 to 45 (mean 31) | 48 to 72 (mean 59) | 60 | 45 |
+| blocksworld | 13 to 28 (mean 21) | 31 to 44 (mean 37) | 60 | 29 |
+| hanoi | 24 to 31 (mean 27) | 76 to 81 (mean 78) | 60 | 53 |
+| npuzzle | 94 (flat) | 202 (flat) | 60 | 148 |
+| Total | | | 300 | about 325 |
+
+Queue: ten arrays of 30 single-run tasks. Order by `--nice`: depot and
+gripper 0, blocksworld and hanoi 10, npuzzle 20, so a freed GPU slot goes to
+depot or gripper whenever a 48 GB card can be had, otherwise to the next
+group. Hanoi and npuzzle use the RTX 4090 pool, which had about 30 idle cards
+at 10:30, so slots that cannot get a 48 GB card are not left empty. Time
+limits: 4 h (no MILP) and 6 h (MILP) for depot, gripper, blocksworld and
+hanoi; 6 h and 12 h for npuzzle. The account ran 7 pixel tasks beside one
+server yesterday, so 7 to 8 slots are assumed; another session's Qwen4 server
+holds one for a few hours.
+
+ETA: depot and gripper (95 GPU-hours on 48 GB cards) about 02:00 to 06:00 on
+2026-12-06 if 48 GB cards come as slots free (yesterday they came 0.5 to 4 h
+late and five tasks were preempted); everything about 325 / 7.5 = 43 h of
+slot time, so 2026-12-07 between about 08:00 and 14:00.

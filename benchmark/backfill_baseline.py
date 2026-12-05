@@ -197,6 +197,12 @@ def _copy_shared_fields(fold_result_path: Path) -> dict:
     return {}
 
 
+def row_label_suffix(staged_root: Optional[Path], row_tag: Optional[str]) -> str:
+    """What every row label of a run gains: the staged-observations tag, then ``row_tag``."""
+    staged = "" if staged_root is None else f"__{ROW_TAG}"
+    return staged + (f"__{row_tag}" if row_tag else "")
+
+
 def backfill_cell(
     cell: Path,
     problem_dir: Path,
@@ -209,6 +215,7 @@ def backfill_cell(
     regime: Optional[DegradationRegime] = None,
     out_root: Optional[Path] = None,
     staged_root: Optional[Path] = None,
+    row_tag: Optional[str] = None,
 ) -> str:
     """Backfill one cell. Returns a status string: done | dry | skip | gated | invalid.
 
@@ -223,6 +230,8 @@ def backfill_cell(
     ``staged_root``, when given, is a ``backfill_nogt_s0`` tree: the runners learn
     from that tree's no-clean-state observations of the cell instead of the frozen
     ones, and every row label gains ``__s0=noisy``.
+
+    ``row_tag``, when given, is appended to every row label as ``__<row_tag>``.
     """
     parsed = parse_cell_name(cell.name)
     if parsed is None:
@@ -246,7 +255,7 @@ def backfill_cell(
     domain_ref = out_cell / "domain_reference.pddl"
     fold_result_path = out_cell / FOLD_RESULT_FILENAME
     existing = existing_algorithms(fold_result_path)
-    label_suffix = "" if staged_root is None else f"__{ROW_TAG}"
+    label_suffix = row_label_suffix(staged_root, row_tag)
     labels = {id(r): r.row_name(cell / "domain_reference.pddl") + label_suffix for r in baselines}
     todo = [r for r in baselines if force or labels[id(r)] not in existing]
     if not todo:
@@ -413,6 +422,7 @@ def _backfill_cell_worker(
     regime: Optional[DegradationRegime] = None,
     out_root: Optional[Path] = None,
     staged_root: Optional[Path] = None,
+    row_tag: Optional[str] = None,
 ) -> Tuple[str, str]:
     """Process-pool entry point: resolve runners locally (no pickling of torch
     objects across processes) and backfill one cell.
@@ -437,7 +447,7 @@ def _backfill_cell_worker(
             Path(cell_str), Path(problem_dir_str), bench_name, baselines,
             planning_timeout=planning_timeout, learn_timeout=learn_timeout,
             force=force, dry_run=False, regime=regime, out_root=out_root,
-            staged_root=staged_root,
+            staged_root=staged_root, row_tag=row_tag,
         )
         return cell_str, status
     except Exception as e:  # keep one failing cell from killing the whole run
@@ -514,6 +524,9 @@ def main() -> None:
     ap.add_argument("--planning-timeout", type=int, default=60)
     ap.add_argument("--learn-timeout", type=int, default=300,
                     help="Timeout passed to the baseline's learn() (seconds).")
+    ap.add_argument("--row-tag", default=None, metavar="TAG",
+                    help="Append __TAG to every row label of this run, e.g. "
+                         "budget=none for runs whose --learn-timeout is not binding.")
     ap.add_argument("--cells", default=None,
                     help="Only process cell dirs whose name contains this substring.")
     ap.add_argument("--force", action="store_true",
@@ -747,7 +760,7 @@ def main() -> None:
                 planning_timeout=args.planning_timeout,
                 learn_timeout=args.learn_timeout,
                 force=args.force, dry_run=args.dry_run, regime=regime,
-                out_root=out_root, staged_root=staged_root,
+                out_root=out_root, staged_root=staged_root, row_tag=args.row_tag,
             )
         return
 
@@ -763,7 +776,7 @@ def main() -> None:
                 args.planning_timeout, args.learn_timeout, args.force,
                 args.train_per_trajectory, args.resize,
                 with_gt_setup(_runner_kwargs(args), gt_setup),
-                regime, out_root, staged_root,
+                regime, out_root, staged_root, args.row_tag,
             ): cell
             for bench_name, cell, problem_dir, regime, gt_setup in tasks
         }

@@ -131,3 +131,11 @@ def test_a_tagged_row_already_written_is_skipped(tmp_path):
     )
 
     assert status == "skip"
+
+
+def test_a_row_tag_is_appended_after_the_staged_tag():
+    from benchmark.backfill_baseline import row_label_suffix
+
+    assert row_label_suffix(None, None) == ""
+    assert row_label_suffix(None, "budget=none") == "__budget=none"
+    assert row_label_suffix(Path("staged"), "budget=none") == "__s0=noisy__budget=none"
