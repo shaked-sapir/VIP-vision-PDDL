@@ -1,12 +1,15 @@
 """Markdown tables of one image experiment: per-arm scores and the pixel arms' epochs.
 
     python -m benchmark.image_experiment_report --experiment <experiment name> \\
-        [--domains blocksworld depot ...] [--results-root benchmark/running_results]
+        [--domains blocksworld depot ...] [--results-root benchmark/running_results] \\
+        [--rescored-root <rescore_predictive_metrics out root>]
 
 Per domain and arm, over every cell (fold x training size) of the experiment:
 the share of test problems solved, overall precision and recall, and the
 number of cells. For the ICAPS-26 pixel arms also the epochs each run
-completed (min, median, max) and its stop reasons.
+completed (min, median, max) and its stop reasons. The predictive table gives
+the mean of each predictive field over the rows that define it; with
+``--rescored-root`` a second one is read from that mirrored tree.
 """
 
 from __future__ import annotations
@@ -83,7 +86,22 @@ def epochs_table(rows: Sequence[dict]) -> List[str]:
     return lines
 
 
-def report(results_root: Path, experiment: str, domains: Sequence[str]) -> str:
+def predictive_table(rows: Sequence[dict]) -> List[str]:
+    """One markdown row per arm: rows that define the predictive fields, and their means."""
+    by_arm: Dict[str, List[dict]] = defaultdict(list)
+    for row in rows:
+        by_arm[row["algorithm"]].append(row)
+    lines = ["| Arm | Rows defined | Applicability precision | Applicability recall "
+             "| Effects precision | Effects recall |", "|---|---|---|---|---|---|"]
+    for arm in sorted(by_arm):
+        defined = [r for r in by_arm[arm] if r.get(PREDICTIVE_FIELDS[0]) not in (None, "")]
+        means = " | ".join(_fmt(_mean([r.get(f) for r in defined])) for f in PREDICTIVE_FIELDS)
+        lines.append(f"| `{arm}` | {len(defined)} of {len(by_arm[arm])} | {means} |")
+    return lines
+
+
+def report(results_root: Path, experiment: str, domains: Sequence[str],
+           rescored_root: Optional[Path] = None) -> str:
     """The experiment's tables, one section per domain."""
     parts: List[str] = []
     for domain in domains:
@@ -95,6 +113,12 @@ def report(results_root: Path, experiment: str, domains: Sequence[str]) -> str:
         parts.append("\n".join(scores_table(rows)) + "\n")
         if any(row["algorithm"].startswith(PIXEL_26_PREFIXES) for row in rows):
             parts.append("\n".join(epochs_table(rows)) + "\n")
+        parts.append("Predictive metrics as scored with the run:\n")
+        parts.append("\n".join(predictive_table(rows)) + "\n")
+        if rescored_root is not None:
+            parts.append(f"Predictive metrics re-scored ({rescored_root.name}):\n")
+            parts.append("\n".join(predictive_table(
+                experiment_rows(rescored_root, domain, experiment))) + "\n")
     return "\n".join(parts)
 
 
@@ -104,8 +128,9 @@ def main() -> None:
     parser.add_argument("--experiment", required=True)
     parser.add_argument("--domains", nargs="*", default=list(DEFAULT_DOMAINS))
     parser.add_argument("--results-root", type=Path, default=Path("benchmark/running_results"))
+    parser.add_argument("--rescored-root", type=Path, default=None)
     args = parser.parse_args()
-    print(report(args.results_root, args.experiment, args.domains))
+    print(report(args.results_root, args.experiment, args.domains, args.rescored_root))
 
 
 if __name__ == "__main__":

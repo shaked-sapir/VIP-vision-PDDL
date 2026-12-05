@@ -286,3 +286,313 @@ First cells (3 training trajectories): depot 2,021 to 2,338 epochs, gripper
 2,734, all stopped by the clock; memory so far 6.9 to 8.7 GB (depot) and
 10.0 GB (gripper). Revised estimate for the end of the 70% arrays: about
 05:00.
+
+### Pixel arms: outcome (2026-12-05 09:31)
+
+Every task of the five finished arrays ended COMPLETED with exit code 0, and
+every out root holds 30 cells with both arms' rows (300 rows).
+
+| Domain | Size | Job | Card | Peak GPU memory per task | Task wall time |
+|---|---|---|---|---|---|
+| blocksworld | original (480x480) | 25130880 | RTX 6000 Ada, 48 GB | 19.7 to 21.4 GB | 2 h 01 min |
+| hanoi | original (630x224) | 25130922 | RTX 4090, 24 GB | 14.0 to 15.0 GB | 2 h 01 min |
+| npuzzle | original (187x187) | 25130931 | RTX 4090, 24 GB | 4.0 to 5.0 GB | 2 h 01 min |
+| depot | 70% (560x420) | 25133492 | RTX 6000 Ada, 48 GB | 20.0 to 25.1 GB | 2 h 01 to 2 h 03 min |
+| gripper | 70% (560x420) | 25133493 | RTX 6000 Ada, 48 GB | 23.4 to 43.4 GB | 2 h 01 min |
+| depot | original (800x600) | 25130910 | 96 GB card | pending | |
+| gripper | original (800x600) | 25130881 | 96 GB card | pending | |
+
+Gripper at 70% fits in 48 GB (highest peak 43.4 GB, fold 4), so the 60%
+fallback was not needed. A peak is the task's maximum, sampled every 15 s.
+
+Preemptions (the scheduler requeued each task under the same id; a requeued
+task skips its finished cells and starts the interrupted cell again from
+scratch, so no row comes from an interrupted run):
+
+| Task | Preempted after | Then |
+|---|---|---|
+| depot 70% fold 4 (25133492_19) | 1 h 57 min on `ise-6000-09`, 02:37 | finished on `ise-6000-07` |
+| gripper 70% fold 0 (25133493_20) | 1 h 57 min on `ise-6000-03`, 02:37 | finished on `ise-6000-07` |
+| gripper 70% fold 1 (25133493_21) | 3 min, 02:37 | ran whole on `cs-6000-04` |
+| gripper 70% fold 2 (25133493_22) | 1 min, 02:37 | ran whole on `ise-6000-01` |
+| gripper 70% fold 3 (25133493_23) | 1 h 22 min on `ise-6000-08`, 04:15 | finished on `ise-6000-05` |
+
+The 70% arrays ended at about 06:35, later than the 03:30 planned and the
+05:00 revised estimate, because of the late start and the preemptions.
+
+### Merge and scoring
+
+- `python -m benchmark.merge_result_roots --config benchmark/image_result_sources_small10_qwen.yaml`:
+  300 pixel rows merged into `benchmark/running_results/<domain>/<experiment>/`
+  (the two original-size depot and gripper roots are listed in the config and
+  do not exist yet). Labels: `ROSAME-I_26__res=native__ep=5000__mode=fixed`,
+  `ROSAME-I_MILP_26__res=native__ep=5000__mode=fixed` (blocksworld, hanoi,
+  npuzzle) and `ROSAME-I_26__res=420__ep=5000__mode=fixed`,
+  `ROSAME-I_MILP_26__res=420__ep=5000__mode=fixed` (depot, gripper).
+- Every row came from the cluster scored under the old test-state rule
+  (`plan_only`): 180 rows per domain, of which the 36 rows of npuzzle fold 1
+  have no predictive value (no test state).
+- `python -m benchmark.rescore_predictive_metrics --experiment-dir <experiment> --data-dir <corpus> --test-states-rule min_distinct --out-root benchmark/running_results_small10_teststates_min_distinct`
+  per domain: 180 of 180 rows scored in every domain, no undefined row, no
+  missing model. Test states per fold under `min_distinct`: blocksworld 24 to
+  61, depot 108 to 138, gripper 148 to 350, hanoi 21 to 26, npuzzle 29 to 39
+  (depot and gripper are unchanged).
+- The re-scored rows were then merged into the main tree
+  (`benchmark/image_result_sources_small10_qwen_min_distinct.yaml`, 900 rows),
+  and each fold's `predictive_power_test_states/` was replaced by the
+  `min_distinct` one, the old folder kept beside it as
+  `predictive_power_test_states__plan_only`. The main tree and the dashboard
+  therefore show `min_distinct`; the `plan_only` values are in the tables
+  below, in the pixel out roots and on the cluster. Only the predictive fields
+  differ between the two scorings.
+
+## Phase 4: results
+
+Per domain: share of test problems solved (mean over the 30 cells, and over
+the 5 cells of training size 8), precision and recall of the learned model
+against the reference domain (`precision_overall`, `recall_overall`, mean
+over cells), the epochs each ROSAME-I 26 run completed, and the predictive
+metrics under both test-state rules. One seed per cell. Every ROSAME-I 26 run
+was stopped by the 600 s clock; none reached 5,000 epochs. Cards are in the
+table above. "Degenerate" is the runner's empty-effects flag.
+
+#### blocksworld
+
+| Arm | Cells | Solved | Solved at the largest size | Precision | Recall | Rows with predictive metrics |
+|---|---|---|---|---|---|---|
+| `PISAM` | 30 | 100% | 100% | 0.94 | 1.00 | 30 |
+| `PISAM_MILP_LOOP__gt=all_gt_states__schema=pre_and_add` | 30 | 100% | 100% | 0.94 | 1.00 | 30 |
+| `ROSAME-I_26__res=native__ep=5000__mode=fixed` | 30 | 28% | 10% | 0.76 | 0.53 | 30 |
+| `ROSAME-I_MILP_26__res=native__ep=5000__mode=fixed` | 30 | 72% | 70% | 0.93 | 0.84 | 30 |
+| `ROSAME_24` | 30 | 80% | 80% | 0.98 | 1.00 | 30 |
+| `ROSAME_MILP_24` | 30 | 100% | 100% | 1.00 | 1.00 | 30 |
+
+| Arm | Runs | Epochs completed: min | median | max | Stop reasons | Degenerate models |
+|---|---|---|---|---|---|---|
+| `ROSAME-I_26__res=native__ep=5000__mode=fixed` | 30 | 1599 | 2477 | 4258 | timeout x30 | 0 |
+| `ROSAME-I_MILP_26__res=native__ep=5000__mode=fixed` | 30 | 1058 | 1338 | 1954 | timeout x30 | 0 |
+
+Predictive metrics, `plan_only` test states (as scored on the cluster):
+
+| Arm | Rows defined | Applicability precision | Applicability recall | Effects precision | Effects recall |
+|---|---|---|---|---|---|
+| `PISAM` | 30 of 30 | 1.00 | 1.00 | 1.00 | 1.00 |
+| `PISAM_MILP_LOOP__gt=all_gt_states__schema=pre_and_add` | 30 of 30 | 1.00 | 1.00 | 1.00 | 1.00 |
+| `ROSAME-I_26__res=native__ep=5000__mode=fixed` | 30 of 30 | 0.56 | 1.00 | 0.95 | 0.28 |
+| `ROSAME-I_MILP_26__res=native__ep=5000__mode=fixed` | 30 of 30 | 0.88 | 1.00 | 1.00 | 0.74 |
+| `ROSAME_24` | 30 of 30 | 1.00 | 0.95 | 1.00 | 1.00 |
+| `ROSAME_MILP_24` | 30 of 30 | 1.00 | 1.00 | 1.00 | 1.00 |
+
+Predictive metrics, `min_distinct` test states (re-scored):
+
+| Arm | Rows defined | Applicability precision | Applicability recall | Effects precision | Effects recall |
+|---|---|---|---|---|---|
+| `PISAM` | 30 of 30 | 1.00 | 1.00 | 1.00 | 1.00 |
+| `PISAM_MILP_LOOP__gt=all_gt_states__schema=pre_and_add` | 30 of 30 | 1.00 | 1.00 | 1.00 | 1.00 |
+| `ROSAME-I_26__res=native__ep=5000__mode=fixed` | 30 of 30 | 0.58 | 1.00 | 0.95 | 0.28 |
+| `ROSAME-I_MILP_26__res=native__ep=5000__mode=fixed` | 30 of 30 | 0.89 | 1.00 | 1.00 | 0.74 |
+| `ROSAME_24` | 30 of 30 | 1.00 | 0.95 | 1.00 | 1.00 |
+| `ROSAME_MILP_24` | 30 of 30 | 1.00 | 1.00 | 1.00 | 1.00 |
+
+#### depot
+
+| Arm | Cells | Solved | Solved at the largest size | Precision | Recall | Rows with predictive metrics |
+|---|---|---|---|---|---|---|
+| `PISAM` | 30 | 100% | 100% | 0.89 | 0.84 | 30 |
+| `PISAM_MILP_LOOP__gt=all_gt_states__schema=pre_and_add` | 30 | 100% | 100% | 0.92 | 0.83 | 30 |
+| `ROSAME-I_26__res=420__ep=5000__mode=fixed` | 30 | 0% | 0% | 0.56 | 0.62 | 30 |
+| `ROSAME-I_MILP_26__res=420__ep=5000__mode=fixed` | 30 | 0% | 0% | 0.74 | 0.58 | 30 |
+| `ROSAME_24` | 30 | 0% | 0% | 0.85 | 0.90 | 30 |
+| `ROSAME_MILP_24` | 30 | 100% | 100% | 0.79 | 0.84 | 30 |
+
+| Arm | Runs | Epochs completed: min | median | max | Stop reasons | Degenerate models |
+|---|---|---|---|---|---|---|
+| `ROSAME-I_26__res=420__ep=5000__mode=fixed` | 30 | 1191 | 1562 | 2338 | timeout x30 | 0 |
+| `ROSAME-I_MILP_26__res=420__ep=5000__mode=fixed` | 30 | 634 | 728 | 888 | timeout x30 | 0 |
+
+Predictive metrics, `plan_only` test states (as scored on the cluster):
+
+| Arm | Rows defined | Applicability precision | Applicability recall | Effects precision | Effects recall |
+|---|---|---|---|---|---|
+| `PISAM` | 30 of 30 | 1.00 | 0.92 | 0.94 | 1.00 |
+| `PISAM_MILP_LOOP__gt=all_gt_states__schema=pre_and_add` | 30 of 30 | 1.00 | 0.92 | 1.00 | 0.94 |
+| `ROSAME-I_26__res=420__ep=5000__mode=fixed` | 30 of 30 | 0.97 | 0.98 | 0.37 | 0.70 |
+| `ROSAME-I_MILP_26__res=420__ep=5000__mode=fixed` | 30 of 30 | 0.83 | 1.00 | 0.99 | 0.43 |
+| `ROSAME_24` | 30 of 30 | 0.84 | 1.00 | 0.87 | 0.93 |
+| `ROSAME_MILP_24` | 30 of 30 | 1.00 | 1.00 | 0.93 | 1.00 |
+
+Predictive metrics, `min_distinct` test states (re-scored):
+
+| Arm | Rows defined | Applicability precision | Applicability recall | Effects precision | Effects recall |
+|---|---|---|---|---|---|
+| `PISAM` | 30 of 30 | 1.00 | 0.92 | 0.94 | 1.00 |
+| `PISAM_MILP_LOOP__gt=all_gt_states__schema=pre_and_add` | 30 of 30 | 1.00 | 0.92 | 1.00 | 0.94 |
+| `ROSAME-I_26__res=420__ep=5000__mode=fixed` | 30 of 30 | 0.97 | 0.98 | 0.37 | 0.70 |
+| `ROSAME-I_MILP_26__res=420__ep=5000__mode=fixed` | 30 of 30 | 0.83 | 1.00 | 0.99 | 0.43 |
+| `ROSAME_24` | 30 of 30 | 0.84 | 1.00 | 0.87 | 0.93 |
+| `ROSAME_MILP_24` | 30 of 30 | 1.00 | 1.00 | 0.93 | 1.00 |
+
+#### gripper
+
+| Arm | Cells | Solved | Solved at the largest size | Precision | Recall | Rows with predictive metrics |
+|---|---|---|---|---|---|---|
+| `PISAM` | 30 | 100% | 100% | 0.92 | 1.00 | 30 |
+| `PISAM_MILP_LOOP__gt=all_gt_states__schema=pre_and_add` | 30 | 100% | 100% | 0.92 | 1.00 | 30 |
+| `ROSAME-I_26__res=420__ep=5000__mode=fixed` | 30 | 0% | 0% | 0.78 | 0.54 | 30 |
+| `ROSAME-I_MILP_26__res=420__ep=5000__mode=fixed` | 30 | 0% | 0% | 1.00 | 0.70 | 30 |
+| `ROSAME_24` | 30 | 100% | 100% | 1.00 | 1.00 | 30 |
+| `ROSAME_MILP_24` | 30 | 100% | 100% | 1.00 | 1.00 | 30 |
+
+| Arm | Runs | Epochs completed: min | median | max | Stop reasons | Degenerate models |
+|---|---|---|---|---|---|---|
+| `ROSAME-I_26__res=420__ep=5000__mode=fixed` | 30 | 928 | 1588 | 2887 | timeout x30 | 1 |
+| `ROSAME-I_MILP_26__res=420__ep=5000__mode=fixed` | 30 | 622 | 846 | 1191 | timeout x30 | 0 |
+
+Predictive metrics, `plan_only` test states (as scored on the cluster):
+
+| Arm | Rows defined | Applicability precision | Applicability recall | Effects precision | Effects recall |
+|---|---|---|---|---|---|
+| `PISAM` | 30 of 30 | 1.00 | 0.83 | 1.00 | 1.00 |
+| `PISAM_MILP_LOOP__gt=all_gt_states__schema=pre_and_add` | 30 of 30 | 1.00 | 0.83 | 1.00 | 1.00 |
+| `ROSAME-I_26__res=420__ep=5000__mode=fixed` | 30 of 30 | 0.55 | 0.89 | 1.00 | 0.38 |
+| `ROSAME-I_MILP_26__res=420__ep=5000__mode=fixed` | 30 of 30 | 0.59 | 1.00 | 1.00 | 0.83 |
+| `ROSAME_24` | 30 of 30 | 1.00 | 1.00 | 1.00 | 1.00 |
+| `ROSAME_MILP_24` | 30 of 30 | 1.00 | 1.00 | 1.00 | 1.00 |
+
+Predictive metrics, `min_distinct` test states (re-scored):
+
+| Arm | Rows defined | Applicability precision | Applicability recall | Effects precision | Effects recall |
+|---|---|---|---|---|---|
+| `PISAM` | 30 of 30 | 1.00 | 0.83 | 1.00 | 1.00 |
+| `PISAM_MILP_LOOP__gt=all_gt_states__schema=pre_and_add` | 30 of 30 | 1.00 | 0.83 | 1.00 | 1.00 |
+| `ROSAME-I_26__res=420__ep=5000__mode=fixed` | 30 of 30 | 0.55 | 0.89 | 1.00 | 0.38 |
+| `ROSAME-I_MILP_26__res=420__ep=5000__mode=fixed` | 30 of 30 | 0.59 | 1.00 | 1.00 | 0.83 |
+| `ROSAME_24` | 30 of 30 | 1.00 | 1.00 | 1.00 | 1.00 |
+| `ROSAME_MILP_24` | 30 of 30 | 1.00 | 1.00 | 1.00 | 1.00 |
+
+#### hanoi
+
+| Arm | Cells | Solved | Solved at the largest size | Precision | Recall | Rows with predictive metrics |
+|---|---|---|---|---|---|---|
+| `PISAM` | 30 | 60% | 20% | 0.70 | 0.95 | 30 |
+| `PISAM_MILP_LOOP__gt=all_gt_states__schema=pre_and_add` | 30 | 100% | 100% | 0.73 | 1.00 | 30 |
+| `ROSAME-I_26__res=native__ep=5000__mode=fixed` | 30 | 53% | 100% | 0.78 | 0.78 | 30 |
+| `ROSAME-I_MILP_26__res=native__ep=5000__mode=fixed` | 30 | 45% | 50% | 0.79 | 0.79 | 30 |
+| `ROSAME_24` | 30 | 90% | 100% | 0.83 | 1.00 | 30 |
+| `ROSAME_MILP_24` | 30 | 97% | 100% | 0.84 | 1.00 | 30 |
+
+| Arm | Runs | Epochs completed: min | median | max | Stop reasons | Degenerate models |
+|---|---|---|---|---|---|---|
+| `ROSAME-I_26__res=native__ep=5000__mode=fixed` | 30 | 1571 | 1834 | 2138 | timeout x30 | 2 |
+| `ROSAME-I_MILP_26__res=native__ep=5000__mode=fixed` | 30 | 596 | 640 | 680 | timeout x30 | 0 |
+
+Predictive metrics, `plan_only` test states (as scored on the cluster):
+
+| Arm | Rows defined | Applicability precision | Applicability recall | Effects precision | Effects recall |
+|---|---|---|---|---|---|
+| `PISAM` | 30 of 30 | 0.80 | 1.00 | 0.94 | 1.00 |
+| `PISAM_MILP_LOOP__gt=all_gt_states__schema=pre_and_add` | 30 of 30 | 1.00 | 1.00 | 1.00 | 1.00 |
+| `ROSAME-I_26__res=native__ep=5000__mode=fixed` | 30 of 30 | 0.65 | 0.99 | 1.00 | 0.70 |
+| `ROSAME-I_MILP_26__res=native__ep=5000__mode=fixed` | 30 of 30 | 0.75 | 0.99 | 1.00 | 0.78 |
+| `ROSAME_24` | 30 of 30 | 1.00 | 0.99 | 1.00 | 1.00 |
+| `ROSAME_MILP_24` | 30 of 30 | 1.00 | 1.00 | 1.00 | 1.00 |
+
+Predictive metrics, `min_distinct` test states (re-scored):
+
+| Arm | Rows defined | Applicability precision | Applicability recall | Effects precision | Effects recall |
+|---|---|---|---|---|---|
+| `PISAM` | 30 of 30 | 0.77 | 1.00 | 0.93 | 1.00 |
+| `PISAM_MILP_LOOP__gt=all_gt_states__schema=pre_and_add` | 30 of 30 | 1.00 | 1.00 | 1.00 | 1.00 |
+| `ROSAME-I_26__res=native__ep=5000__mode=fixed` | 30 of 30 | 0.68 | 0.99 | 1.00 | 0.72 |
+| `ROSAME-I_MILP_26__res=native__ep=5000__mode=fixed` | 30 of 30 | 0.74 | 0.99 | 1.00 | 0.76 |
+| `ROSAME_24` | 30 of 30 | 1.00 | 0.99 | 1.00 | 1.00 |
+| `ROSAME_MILP_24` | 30 of 30 | 1.00 | 1.00 | 1.00 | 1.00 |
+
+#### npuzzle
+
+| Arm | Cells | Solved | Solved at the largest size | Precision | Recall | Rows with predictive metrics |
+|---|---|---|---|---|---|---|
+| `PISAM` | 30 | 100% | 100% | 0.78 | 1.00 | 30 |
+| `PISAM_MILP_LOOP__gt=all_gt_states__schema=pre_and_add` | 30 | 100% | 100% | 0.78 | 1.00 | 30 |
+| `ROSAME-I_26__res=native__ep=5000__mode=fixed` | 30 | 48% | 60% | 0.70 | 0.46 | 30 |
+| `ROSAME-I_MILP_26__res=native__ep=5000__mode=fixed` | 30 | 0% | 0% | 0.95 | 0.29 | 30 |
+| `ROSAME_24` | 30 | 100% | 100% | 0.88 | 1.00 | 30 |
+| `ROSAME_MILP_24` | 30 | 100% | 100% | 0.88 | 1.00 | 30 |
+
+| Arm | Runs | Epochs completed: min | median | max | Stop reasons | Degenerate models |
+|---|---|---|---|---|---|---|
+| `ROSAME-I_26__res=native__ep=5000__mode=fixed` | 30 | 515 | 532 | 545 | timeout x30 | 11 |
+| `ROSAME-I_MILP_26__res=native__ep=5000__mode=fixed` | 30 | 235 | 248 | 257 | timeout x30 | 0 |
+
+Predictive metrics, `plan_only` test states (as scored on the cluster):
+
+| Arm | Rows defined | Applicability precision | Applicability recall | Effects precision | Effects recall |
+|---|---|---|---|---|---|
+| `PISAM` | 24 of 30 | 1.00 | 1.00 | 1.00 | 1.00 |
+| `PISAM_MILP_LOOP__gt=all_gt_states__schema=pre_and_add` | 24 of 30 | 1.00 | 1.00 | 1.00 | 1.00 |
+| `ROSAME-I_26__res=native__ep=5000__mode=fixed` | 24 of 30 | 0.12 | 1.00 | 1.00 | 0.26 |
+| `ROSAME-I_MILP_26__res=native__ep=5000__mode=fixed` | 24 of 30 | 0.04 | 1.00 | 1.00 | 0.00 |
+| `ROSAME_24` | 24 of 30 | 1.00 | 1.00 | 1.00 | 1.00 |
+| `ROSAME_MILP_24` | 24 of 30 | 1.00 | 1.00 | 1.00 | 1.00 |
+
+Predictive metrics, `min_distinct` test states (re-scored):
+
+| Arm | Rows defined | Applicability precision | Applicability recall | Effects precision | Effects recall |
+|---|---|---|---|---|---|
+| `PISAM` | 30 of 30 | 1.00 | 1.00 | 1.00 | 1.00 |
+| `PISAM_MILP_LOOP__gt=all_gt_states__schema=pre_and_add` | 30 of 30 | 1.00 | 1.00 | 1.00 | 1.00 |
+| `ROSAME-I_26__res=native__ep=5000__mode=fixed` | 30 of 30 | 0.17 | 1.00 | 1.00 | 0.36 |
+| `ROSAME-I_MILP_26__res=native__ep=5000__mode=fixed` | 30 of 30 | 0.04 | 1.00 | 1.00 | 0.00 |
+| `ROSAME_24` | 30 of 30 | 1.00 | 1.00 | 1.00 | 1.00 |
+| `ROSAME_MILP_24` | 30 of 30 | 1.00 | 1.00 | 1.00 | 1.00 |
+
+
+Mean epochs completed by training size (3 / 4 / 5 / 6 / 7 / 8 trajectories):
+
+| Domain (size, card) | ROSAME-I 26 | ROSAME-I 26+MILP |
+|---|---|---|
+| blocksworld (original, 48 GB Ada) | 3783 / 3089 / 2749 / 2184 / 1967 / 1819 | 1618 / 1498 / 1468 / 1291 / 1184 / 1148 |
+| depot (70%, 48 GB Ada) | 2215 / 1948 / 1761 / 1478 / 1380 / 1213 | 843 / 800 / 771 / 714 / 695 / 649 |
+| gripper (70%, 48 GB Ada) | 2697 / 2225 / 1759 / 1487 / 1330 / 1102 | 1034 / 969 / 870 / 810 / 786 / 695 |
+| hanoi (original, RTX 4090) | 2094 / 1984 / 1883 / 1780 / 1686 / 1617 | 661 / 656 / 655 / 637 / 622 / 615 |
+| npuzzle (original, RTX 4090) | 532 / 530 / 530 / 533 / 532 / 531 | 244 / 246 / 251 / 248 / 249 / 251 |
+
+### Dashboard
+
+`python -m benchmark.image_dashboard --image-only --embed --regen-plots --refresh-stats`
+(2026-12-05). Standalone page:
+`/Users/shakedsapir/Documents/BGU/thesis/VIP-vision-PDDL/benchmark/running_results/results_dashboard_image_standalone.html`.
+The small image section lists the family `TO=600__image-small10` only
+(`FAMILIES` in `benchmark/image_dashboard.py`), so the variant
+"qwen3.8-27b · reasoning on · init+final GT" is the one generated entry; the
+config's "original run" entry is still shown after it. Legend names of
+resized pixel rows carry the size ("res 420").
+
+### Failures
+
+- No SLURM task failed. Five pixel tasks were preempted and requeued (table
+  above).
+- Two background waiters on the laptop died when the VPN dropped overnight
+  (no effect on the cluster jobs).
+- 14 ROSAME-I 26 models are flagged degenerate (empty effects): npuzzle 11,
+  hanoi 2, gripper 70% 1. They are scored as they are.
+- The blocksworld and npuzzle held-out examples were frames of their own
+  corpora; both replaced (phase 1).
+- The hanoi example turn was wrong in every earlier shared-example run; fixed
+  (phase 1).
+- Folds were frozen under the old test-state rule; rows re-scored, not
+  refrozen.
+- `benchmark/test_image_run_configs.py::test_the_large_image_config_keeps_the_large_sweep_settings`
+  fails on the branch; not caused by this work, not fixed.
+
+### Not run, pending
+
+- Depot and gripper at original size, both ROSAME-I 26 arms: arrays 25130910
+  and 25130881 are queued for the 96 GB cards (scheduler estimate 2026-12-06
+  15:55). When they end: pull the two out roots, rerun the merge config, then
+  re-score under `min_distinct` (the cluster scores them under `plan_only`)
+  and add the rows here beside the 70% rows.
+- No ROSAME-I 24 arm and no CDPS, by the setup.
+- One seed per cell.
+- Qwen object detection was not run: the classifier is given the problem's
+  declared objects.

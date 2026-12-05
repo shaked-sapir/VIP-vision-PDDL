@@ -94,3 +94,10 @@ def test_image_only_config_drops_simulation_and_opens_on_the_image_arms() -> Non
     assert set(trimmed["simulation"]) == {"small", "large"}
     assert trimmed["selectors"]["default"] == {"mode": "image", "data_size": "small", "view": "baselines"}
     assert config["results_dashboard"]["simulation"]["small"]["prefix"] == {"gripper": "sim"}
+
+
+def test_a_resized_pixel_row_names_its_size():
+    assert display_name("ROSAME-I_26__res=420__ep=5000__mode=fixed", GtSetup.INIT_FINAL) \
+        == "ROSAME-I 26 (init+final GT, res 420)"
+    assert display_name("ROSAME-I_26__res=native__ep=5000__mode=fixed", GtSetup.INIT_FINAL) \
+        == "ROSAME-I 26 (init+final GT, native res)"

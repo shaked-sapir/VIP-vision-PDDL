@@ -79,7 +79,8 @@ def display_name(label: str, setup: GtSetup, row_setup: Optional[str] = None) ->
             setup = GtSetup.INIT_FINAL
         return f"{SETUP_ARMS[arm]} ({SETUP_TEXT[setup]})"
     if arm in PIXEL_ARMS:
-        resolution = ", native res" if "res=native" in knobs else ""
+        size = next((knob.split("=", 1)[1] for knob in knobs if knob.startswith("res=")), None)
+        resolution = "" if size is None else ", native res" if size == "native" else f", res {size}"
         return PIXEL_ARMS[arm].replace(")", f"{resolution})")
     return label
 
