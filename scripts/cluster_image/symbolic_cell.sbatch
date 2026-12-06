@@ -13,6 +13,7 @@
 ### start when the live experiment lacks the fold's test states.
 ###   VIP_SYM_FROZEN_ROOT  the setup pass's tree (default benchmark/running_results_image_src)
 ###   VIP_ENV              conda env (default vip_venv11)
+### Memory: measured cgroup peaks are 1.0 to 1.6 GB per task (gripper, sizes 10 to 2,000); submit size 2,000 with --mem 12G.
 #SBATCH --partition main
 #SBATCH --job-name vip-img-cell
 #SBATCH --output logs/%x-%A_%a.out
@@ -20,7 +21,7 @@
 #SBATCH --cpus-per-task 6
 #SBATCH --constraint cpu256
 #SBATCH --gpus=0
-#SBATCH --mem 24G
+#SBATCH --mem 8G
 
 set -euo pipefail
 

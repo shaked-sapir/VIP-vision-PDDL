@@ -18,12 +18,13 @@
 ### problem folder names instead of the whole pool), VIP_STAGE (warm | infer |
 ### both, default both), VIP_START_AT (epoch seconds; the task sleeps until
 ### then, so tasks submitted apart start their requests together).
+### Memory: measured peaks are 0.8 to 2.3 GB per task.
 #SBATCH --partition main
 #SBATCH --job-name vip-classify-cached
 #SBATCH --output logs/%x-%A_%a.out
 #SBATCH --time 1-00:00:00
 #SBATCH --gpus=0
-#SBATCH --mem 8G
+#SBATCH --mem 4G
 #SBATCH --cpus-per-task 4
 
 set -euo pipefail
