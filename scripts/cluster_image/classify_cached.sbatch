@@ -58,7 +58,10 @@ if [ -n "${VIP_PROBLEMS_FILE:-}" ]; then
   cat "${VIP_PROBLEMS_FILE}"
 else
   python -m benchmark.infer_image_subset --domain "${DOMAIN}" --data-dir "${DATA_DIR}" --all --list-only 2>/dev/null
-fi | awk -v n="${SHARDS}" -v i="${SHARD}" 'NF && (NR - 1) % n == i' > "${SELECTION}"
+fi | while IFS= read -r NAME; do
+  # Only pool folders: an import of the listing command prints to stdout.
+  if [ -n "${NAME}" ] && [ -d "${POOL}/${NAME}" ]; then echo "${NAME}"; fi
+done | awk -v n="${SHARDS}" -v i="${SHARD}" '(NR - 1) % n == i' > "${SELECTION}"
 
 echo "node=$(hostname) commit=$(cat PINNED_COMMIT 2>/dev/null || echo unpinned) domain=${DOMAIN} vendor=${VENDOR} base_url=${VIP_LLM_BASE_URL} data_dir=${DATA_DIR} shard=${SHARD}/${SHARDS} problems=$(wc -l < "${SELECTION}") stage=${STAGE}"
 
