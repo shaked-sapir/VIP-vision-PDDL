@@ -38,7 +38,9 @@ setup in ``unclassified_gt_setup`` and its rates leave those frames out.
 from __future__ import annotations
 
 import argparse
+import fcntl
 import json
+import os
 import sys
 import time
 from dataclasses import replace
@@ -170,9 +172,16 @@ def infer_problem(
 
 
 def append_usage(log_path: Path, row: Dict[str, object]) -> None:
-    """Append one JSON line to the usage log."""
+    """Append one JSON line to the usage log, under the log's advisory lock."""
     with log_path.open("a") as handle:
-        handle.write(json.dumps(row) + "\n")
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        try:
+            handle.seek(0, os.SEEK_END)
+            handle.write(json.dumps(row) + "\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        finally:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
 
 def read_usage(log_path: Path) -> List[Dict[str, object]]:

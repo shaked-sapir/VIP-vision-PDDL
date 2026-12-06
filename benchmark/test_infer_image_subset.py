@@ -234,3 +234,13 @@ class TestUnclassifiedSetupRecord:
         assert cache.claim_timeout_seconds == 120 and cache.root == tmp_path / "corpus" / "classification_cache"
         assert InferenceOptions.from_config({}).claim_timeout_seconds == 600
         assert InferenceOptions.from_config({}).cache(tmp_path) is None
+
+
+def test_rows_appended_from_many_threads_are_all_whole(tmp_path: Path) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    log = tmp_path / "inference_usage.jsonl"
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        list(pool.map(lambda i: append_usage(log, {"problem": f"problem{i}", "pad": "x" * 500}), range(200)))
+
+    assert sorted(row["problem"] for row in read_usage(log)) == sorted(f"problem{i}" for i in range(200))
