@@ -148,3 +148,78 @@ ETA: 8 to 19 h after the server starts. If it starts tonight, results on
   it the old `VIP-vision-PDDL` checkout), `.conda` 65 GB, `.cache` 44 GB;
   this run's folder 0.8 GB before gripper and npuzzle. The quota limit is not
   readable from the account.
+- 01:26 on 2026-12-06: npuzzle verified on the cluster (47,828 files,
+  692,469,900 bytes, equal to the laptop).
+- 01:30: my serving job's constraint widened to `rtx_6000|rtx_pro_6000|l40s`
+  (the L40S nodes hold 48 GB cards too). The job waited on the account's
+  7-GPU limit: freed slots went to the other session's npuzzle packs on 24 GB
+  cards whenever no 48 GB card was free.
+- 03:34: the serving job started on `ise-6000-09` (queued 8 h 21 min),
+  answering at about 03:38.
+
+## Part 2: cache check with the real VLM (2026-12-06 03:49 to 04:15)
+
+Hanoi, the first 20 problems of the corpus (305 frames, 265 interior, 55
+distinct interior images), `benchmark/infer_image_subset.py` with
+`--classification-cache on --skip-gt-frames init_final`, 4 problems x 4 frames
+in flight per process, through `classify_cached.sbatch`. Each run is two
+copies of the 20 problems whose `classification_cache/` is one folder (a
+symlink), so two processes write their own inferred files and share the
+cache. Audit: `python -m benchmark.classification_cache_check --corpus ...`.
+
+| Run | Process, node | VLM calls | Cache hits | Cache misses | Wall time |
+|---|---|---|---|---|---|
+| Cold, concurrent (requests started together at 03:49:05) | A, `ise-cpu128-09` | 37 | 228 | 37 | 14 min 19 s |
+| | B, `ise-cpu128-08` | 18 | 247 | 18 | 14 min 01 s |
+| Warm, concurrent | C, `ise-cpu-intl-04` | 0 | 265 | 0 | 1 min 42 s |
+| | D, `ise-cpu128-01` | 0 | 265 | 0 | 1 min 27 s |
+| Kill and resubmit (own cache), warm pass with 16 in flight | E1, `ise-cpu-intl-04`, cancelled after 2 min | 10 stored, 16 in flight | | | |
+| | E2, `ise-cpu128-01`, claim timeout 120 s | 45 | 10 + 265 | 45 | 7 min 40 s |
+
+What was checked:
+
+- **One VLM call per distinct image.** Cold: 37 + 18 = 55 calls for 55
+  distinct images, 55 cache entries, and the server log shows 55 completed
+  chat requests for the run. In both processes hits + misses = 265, the
+  interior frames. A process that asked for an image the other was computing
+  waited for it (log lines "waiting 30 s for ..., claimed by pid ... on
+  ise-cpu128-08") and then read the entry.
+- **Identical trajectories.** The `.trajectory` files of A, B, C and D are
+  byte-equal for all 20 problems. The `.masking_info` files of A and B held
+  the same masked predicates per state in a different order (see the fix
+  below); after the fix C and D are byte-equal.
+- **Hits and misses in the usage log.** Every row of
+  `inference_usage.jsonl` carries `classification_cache_hits`,
+  `classification_cache_misses` and `calls` (requests sent); a warm row reads
+  `calls: 0`.
+- **No stale claim files** after any completed run (the job prints the
+  count; the audit lists the files).
+- **Killed client.** E1 was cancelled with `scancel` while 16 requests were in
+  flight: 10 entries stored, 16 `.claim` files left. E2, on another node,
+  waited for each abandoned claim until it was 120 s old, took over all 16
+  ("took over the claim on ... left by pid 1105585 on ise-cpu-intl-04"),
+  classified the 45 missing images and read the 10 stored ones. End state: 55
+  entries, 0 claim files. A waiter on another host cannot see that the
+  holder's process is dead, so the takeover delay after a kill is the claim
+  timeout (1,800 s in the bulk run, 120 s here).
+- The flock-based lock and the hard-link claim worked across nodes on the
+  cluster's shared file system; no "stored by another requester" line
+  appeared, i.e. no image was computed twice.
+
+Found and fixed:
+
+- **Failure:** the first cold attempt (jobs 25160719, 25160720) failed after
+  9 minutes without sending a request: `classify_cached.sbatch` took the
+  problem list from the listing command's stdout, where an import prints a
+  stray line `done`. The job now keeps only names that are pool folders
+  (commit `5aaed88cb`).
+- `.masking_info` lines were written in set-iteration order, which differs
+  from process to process; two processes wrote the same content in different
+  orders. `src/utils/masking.save_masking_info` now writes each state's
+  predicates sorted (test in `src/utils/test_masking.py`, commit `fa7987044`;
+  copied into the cluster folder before runs C, D and E).
+- Not a cache defect, but visible here: E's trajectories differ from A's in
+  all 20 problems. E has its own cache, so its 55 images were classified
+  again, and the model's answers at temperature 0 are not reproducible from
+  run to run (as `docs/qwen-throughput.md` found). Within one cache every
+  trajectory that contains an image gets the same answer.
