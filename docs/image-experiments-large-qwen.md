@@ -376,3 +376,29 @@ the laptop loop that was to submit their arm arrays never fired (a shell
 word-splitting mistake made it watch the whole queue instead of the freeze
 job). Found at 11:27 and submitted by hand: about 1.5 h lost for those two
 domains. The loop was stopped before it could submit anything.
+
+Blocksworld's freeze (25164913) took 1 h 13 min, test states per fold 3,050
+to 3,153; its arm arrays 25166528 / 25166529 were submitted at 12:41.
+
+Memory (IT's request, relayed 12:30): measured peaks are 1.0 to 1.6 GB per
+arm task (cgroup peak, size 2,000 included), 1.7 to 2.1 GB per freeze job and
+0.8 to 2.3 GB per classify task. Pending arm tasks were lowered in place to
+8 GB (sizes 10 to 500) and 12 GB (size 2,000); `symbolic_cell.sbatch` now
+asks for 8 GB and `classify_cached.sbatch` for 4 GB. The serving job's host
+memory peaks at 36.7 GB while the model loads (about 10 GB afterwards), so
+its 48 GB request was not lowered.
+
+## Stage 2: npuzzle classification (started 2026-12-06 08:38)
+
+- Example: `src/domains/n_puzzle/example`, 0 of the corpus's 37,828 frames,
+  state not among its 15,038 GT states (Part 1).
+- Clients: `classify_cached.sbatch`, 4 shards x 8 images in flight = 32,
+  cache on, endpoint frames skipped. 14,198 distinct interior images.
+- Server 25149570 reached its 12 h limit at 15:34 with 3,363 images cached
+  (about 480 per hour while it shared the card with blocksworld until 11:24).
+  Successor 25163174 (`vip-vlm-large2`, 48 h limit, until 2026-12-08 15:50)
+  started at 15:51 on `ise-6000p-02`; the GPU slot was empty for 17 minutes.
+- The first client array (25163173) kept waiting on the dead server; I
+  cancelled it (my own job) and resubmitted the same four shards against the
+  new server as 25172136 at 15:53. Stored images are read from the cache; the
+  32 claims the cancelled clients left are taken over by the new ones.
