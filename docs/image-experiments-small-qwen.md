@@ -836,3 +836,45 @@ So far: depot's 0% is not an artefact of the 600 s clock (60 of 60 cells
 still at 0%); gripper points the same way on 15 of 60 cells; npuzzle with
 MILP was an artefact of the clock (0% to 100%), and npuzzle without MILP and
 both hanoi arms also improve.
+
+### Gripper and blocksworld packs moved to any card that fits (2026-12-06 12:46)
+
+Packed runs are accuracy-only, so only the fold-0 timing tasks must stay on
+the 48 GB Ada card. Measured GPU peaks of single runs:
+
+| Gripper 70%, fold 0 (both arms identical) | 3 traj. | 4 | 5 | 6 | 7 | 8 |
+|---|---|---|---|---|---|---|
+| Peak GPU memory (GB) | 10.0 | 13.1 | 16.5 | 17.8 | 20.6 | 23.4 |
+
+Folds 2 and 3 at 8 trajectories (longest trajectory 18 frames): 28.6 GB. The
+peak is about 190 to 223 MiB per (trajectory x longest trajectory). Blocksworld
+at original size: 6.9 GB at 3 trajectories (probe); the 600 s fold tasks
+peaked at 19.7 to 21.4 GB over all sizes.
+
+The old packs paired a large run with a small one for 48 GB, so none fitted a
+24 GB card. The pending tasks of `pk-gripper` 25143347 (3-28) and
+`pk-blocksworld` 25143348 (0-17) were cancelled (none had started; the three
+finished gripper packs keep their rows) and the runs repacked with the
+measured 222 (gripper) and 210 (blocksworld) MiB per slot: a pack that fits
+21 GB may run on `rtx_4090|rtx_6000` (not `cs-4090-09`), the rest wait for
+48 GB cards. This changes the packing level: most of these runs are now alone
+on their card.
+
+| Array | Job | Packs | Cards |
+|---|---|---|---|
+| gripper, fits 24 GB | 25166973 | 22 of 1, 4 of 2 (two 3-trajectory runs) | `rtx_4090\|rtx_6000` |
+| gripper, 48 GB only (7 and 8 trajectories, and 6 in fold 4) | 25166974, 25167065 | 15 packs, 18 runs | `rtx_6000` |
+| blocksworld, fits 24 GB | 25166975 | 20 of 1, 10 of 2 | `rtx_4090\|rtx_6000` |
+| blocksworld, 48 GB only (8 trajectories) | 25166976 | 4 of 2 | `rtx_6000` |
+
+All ask for 24 GB host memory and the default 6 CPUs; `nice` 16 (gripper) and
+18 (blocksworld) as the coordinator had set. The index of the last 48 GB
+gripper pack was missed at first and submitted two minutes later (25167065).
+A run whose row exists is skipped. Two gripper packs started at once on RTX
+4090 cards.
+
+ETA (12:50): the runs that fit 24 GB (30 gripper, 40 blocksworld) need about
+42 GPU-hours; with the 3 to 4 slots the account has free that is about 02:00
+to 05:00 on 2026-12-07. Still tied to 48 GB Ada cards: 18 gripper runs, 8
+blocksworld runs and the 12 blocksworld timing runs (scheduler estimate
+2026-12-08 about 12:00).
