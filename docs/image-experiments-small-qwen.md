@@ -878,3 +878,39 @@ ETA (12:50): the runs that fit 24 GB (30 gripper, 40 blocksworld) need about
 to 05:00 on 2026-12-07. Still tied to 48 GB Ada cards: 18 gripper runs, 8
 blocksworld runs and the 12 blocksworld timing runs (scheduler estimate
 2026-12-08 about 12:00).
+
+### Depot and gripper at original size, 600 s (added 2026-12-06 17:00)
+
+Arrays 25130910 (depot) and 25130881 (gripper) ran on the 96 GB cards
+(NVIDIA RTX PRO 6000 Blackwell, `ise-6000p-*`) between 10:17 and 16:46 on
+2026-12-06. All ten fold tasks ended COMPLETED, exit code 0, 30 cells per
+domain with both arms' rows. Four tasks were preempted and requeued, and
+restarted their interrupted cell from scratch: gripper folds 0, 2 and 3
+(after 1 h 33, 1 h 28 and 1 h 07) and depot fold 3 (after 7 min). Peak GPU
+memory per fold task: depot 50.4 to 55.8 GB, gripper 50.4 to 80.3 GB (fold 4).
+One gripper model is flagged degenerate (ROSAME-I 26, fold 4, 4 trajectories).
+
+Pulled, merged with `benchmark/image_result_sources_small10_qwen.yaml`, and
+re-scored under `min_distinct` like the other rows (240 of 240 rows scored in
+each of the two domains; their test states are the same under both rules).
+That merge also rewrote the other pixel rows with their cluster scores; the
+`min_distinct` rows were merged again afterwards, so the main tree is on
+`min_distinct` throughout.
+
+Both sizes side by side, 600 s rows, mean over 30 cells:
+
+| Domain, arm | Size | Card | Solved | Precision / recall | Epochs min / median / max | Applicability P / R | Effects P / R |
+|---|---|---|---|---|---|---|---|
+| depot, ROSAME-I 26 | original 800x600 | 96 GB | 0% | 0.56 / 0.60 | 886 / 1307 / 2393 | 0.95 / 0.94 | 0.38 / 0.67 |
+| depot, ROSAME-I 26 | 70% | 48 GB Ada | 0% | 0.56 / 0.62 | 1191 / 1562 / 2338 | 0.97 / 0.98 | 0.37 / 0.70 |
+| depot, +MILP | original | 96 GB | 0% | 0.73 / 0.58 | 538 / 678 / 950 | 0.84 / 1.00 | 0.99 / 0.43 |
+| depot, +MILP | 70% | 48 GB Ada | 0% | 0.74 / 0.58 | 634 / 728 / 888 | 0.83 / 1.00 | 0.99 / 0.43 |
+| gripper, ROSAME-I 26 | original | 96 GB | 0% | 0.78 / 0.52 | 830 / 1366 / 2535 | 0.50 / 0.86 | 1.00 / 0.34 |
+| gripper, ROSAME-I 26 | 70% | 48 GB Ada | 0% | 0.78 / 0.54 | 928 / 1588 / 2887 | 0.55 / 0.89 | 1.00 / 0.38 |
+| gripper, +MILP | original | 96 GB | 0% | 1.00 / 0.68 | 583 / 812 / 1192 | 0.57 / 1.00 | 1.00 / 0.79 |
+| gripper, +MILP | 70% | 48 GB Ada | 0% | 1.00 / 0.70 | 622 / 846 / 1191 | 0.59 / 1.00 | 1.00 / 0.83 |
+
+Every run was stopped by the 600 s clock. The original-size rows are the ones
+that count for the 600 s experiment; the 70% rows stay beside them under
+their own label and are the base of the 5,000-epoch rerun. The two sizes
+agree: no test problem solved in either, and near-equal precision and recall.
