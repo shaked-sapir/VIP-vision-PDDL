@@ -223,3 +223,87 @@ Found and fixed:
   again, and the model's answers at temperature 0 are not reproducible from
   run to run (as `docs/qwen-throughput.md` found). Within one cache every
   trajectory that contains an image gets the same answer.
+
+## Part 3: classification of the four corpora
+
+### First pass (2026-12-06 04:15 to 07:58)
+
+`classify_cached.sbatch`, one array per domain against server 25149570, every
+task a warm pass over its share of the distinct interior images followed by
+the per-problem pass for its share of the problems; claim timeout 1,800 s.
+
+| Domain | Job | Shards x images in flight | Distinct interior images | VLM calls | Per-problem pass: hits / calls | Cache entries | Claim files left | Wall time (first start to last end) |
+|---|---|---|---|---|---|---|---|---|
+| gripper | 25161210 | 4 x 6 | 1,856 | 1,856 | all hits / 0 (intact rows) | 1,856 | 0 | 2 h 10 min |
+| depot | 25161212 | 2 x 3 | 342 | 342 | 37,579 / 0 | 342 | 0 | 2 h 05 min |
+| hanoi | 25161213 | 1 x 3 | 81 | 81 | 34,920 / 0 | 81 | 0 | 1 h 27 min |
+| blocksworld | 25161211 | 2 x 4 | 865 | 2,577 (defect, below) | 24,713 / 1,712 | 2,577 in 4 fingerprints | 0 | 3 h 43 min |
+
+The server log counts 4,966 completed chat requests since it started:
+110 (cache check) + 1,856 + 342 + 81 + 2,577. No task failed, no image failed
+in a warm pass, no unparsed reply, no claim taken over.
+
+The four domains shared one card with 41 requests in flight against 32 server
+sequences, so the wall times are not throughput figures; the 2,279 calls of
+gripper, depot and hanoi took 2 h 10 min beside blocksworld's.
+
+### Failures of the first pass
+
+- **Blocksworld was classified under four prompts.** The blocks system prompt
+  lists the block colours; the list came from a Python set, whose order
+  differs from process to process. Each of the four client processes (two
+  warm, two per-problem) therefore had its own cache fingerprint: the warm
+  passes' 865 answers were never read, the two per-problem passes classified
+  856 images each on their own (1,712 calls), and an image could get different
+  answers in problems of different shards. That breaks "each distinct image
+  is classified once". Fix: the prompt lists the blocks sorted
+  (`llm_blocks_fluent_classifier.py`, test `test_blocks_prompt_order.py`,
+  commit `0d81bf0c3`). The first classification is kept untouched on the
+  cluster as `benchmark/data/blocksworld/superseded_unsorted_prompt__large2500...`
+  and is not used; a clean copy of the corpus (41,425 files, 156,481,839
+  bytes, equal to the laptop) is classified again. Every earlier blocksworld
+  run had the same per-process prompt order; with one process per corpus it
+  had no effect on a cache, only on which colour order that run's prompt had.
+  The other three domains have one fingerprint each.
+- **Gripper's usage log lost rows.** Four processes appended to one
+  `inference_usage.jsonl` over the shared file system: 2,483 rows are intact,
+  6 lines are garbled, 17 rows are lost. All 2,500 problems hold their
+  inferred files and the cache holds 1,856 entries, so only the per-problem
+  log rows are missing. `append_usage` now takes the log's advisory lock
+  (test in `test_infer_image_subset.py`, same commit).
+- The laptop's VPN was down again from before 06:00 to 08:29; the waiter
+  did not report the arrays' end until then. No effect on the cluster.
+
+### Rates on interior frames (depot, gripper, hanoi)
+
+`python -m benchmark.image_interior_rates --domain <d> --data-dir <corpus>`
+(jobs 25163175, 25163177, 25163179). Nothing is masked in any domain.
+
+| Domain | Interior frames | Atoms | Flip | Small corpus flip | Worst predicate (flip; false positives / false negatives) | Small corpus worst |
+|---|---|---|---|---|---|---|
+| depot | 37,579 | 1,954,108 | 3.30% | 2.78% | `clear` 15.46% (14,906 / 43,193) | `clear` 8.48% (64 / 3) |
+| gripper | 36,428 | 1,019,984 | 0.024% | 0.00% | `free` 0.077% (28 / 28) | none |
+| hanoi | 34,920 | 2,199,960 | 0.91% | 0.82% | `smaller-disc` 1.79% (4,998 / 4,998) | `clear-disc` 2.36% (4 / 3) |
+
+- Depot: `clear` is nearly twice the small-corpus rate and the errors changed
+  side: 43,193 of 127,554 true `clear` facts are read false (34%), where the
+  small corpus had almost only false positives. Other predicates: `in-truck`
+  2.30% (0 / 2,597), `on` 0.95% (3,106 / 92), `at` 0.23% (514 / 0); the six
+  remaining predicates have no flip.
+- Gripper: `carry` 0.038% (84 / 84), `at` 0.005% (0 / 22), `at-robby` none.
+  46,427 of 46,511 true `carry` facts are read correctly.
+- Hanoi: `smaller-peg` 1.03% (0 / 4,296), `on-disc` 0.59%, `clear-disc`
+  0.52%, `on-peg` 0.40%, `clear-peg` none. The two static predicates carry
+  14,292 of the 20,000 flipped atoms.
+- With one answer per image an error repeats in every frame that shows the
+  image: hanoi's 20,000 flipped atoms come from 81 answers.
+
+### Second pass and stage 2 (started 2026-12-06 08:40)
+
+- Blocksworld again, job 25163208 (2 shards x 5 in flight).
+- Npuzzle (stage 2, approved by the user through the coordinator once stage 1
+  checked out), job 25163173 (4 shards x 8 in flight), same server.
+- Successor server 25163174 (`vip-vlm-large2`, 48 h limit), queued with
+  `--dependency=afterany:25149570`, so the run never holds two GPUs.
+- Freeze jobs from pinned commit `0d81bf0c3`: depot 25163176, gripper
+  25163178, hanoi 25163180.
