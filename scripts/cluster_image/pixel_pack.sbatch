@@ -20,13 +20,14 @@
 ###   VIP_PX_MPS=0        do not start an NVIDIA MPS daemon for the pack (default: start one;
 ###                       without it the runs of a pack take turns on the card)
 ###   VIP_ENV             conda env (default vip_venv11)
+### Cluster limits for GPU jobs (IT, 2026-12-06): at most 24 GB host memory per GPU and the default 6 CPUs per GPU.
+### Measured: a pack of 6 runs peaked at 10.7 GB host memory and used under 5 cores.
 #SBATCH --partition main
 #SBATCH --job-name vip-pxp
 #SBATCH --output logs/%x-%A_%a.out
 #SBATCH --time 1-00:00:00
 #SBATCH --gpus=1
-#SBATCH --cpus-per-task 8
-#SBATCH --mem 48G
+#SBATCH --mem 24G
 
 set -uo pipefail
 

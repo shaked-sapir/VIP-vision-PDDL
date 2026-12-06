@@ -13,13 +13,13 @@
 ###   VIP_PX_SOURCE_ROOT frozen source tree (default benchmark/running_results_image_src)
 ###   VIP_PROBE_OUT      scratch out prefix (default benchmark/running_results_pack_probe)
 ###   VIP_PROBE_MPS=1    run the levels under an NVIDIA MPS daemon started by this job
+### Cluster limits for GPU jobs (IT, 2026-12-06): at most 24 GB host memory per GPU and the default 6 CPUs per GPU.
 #SBATCH --partition main
 #SBATCH --job-name vip-pack-probe
 #SBATCH --output logs/%x-%j.out
 #SBATCH --time 01:30:00
 #SBATCH --gpus=1
-#SBATCH --cpus-per-task 8
-#SBATCH --mem 48G
+#SBATCH --mem 24G
 
 set -uo pipefail
 cd "${SLURM_SUBMIT_DIR}"

@@ -138,7 +138,7 @@ VIP_PX_BASELINES="rosame_i_26 rosame_i_milp_26" VIP_PX_OUT=benchmark/running_res
 VIP_PX_BASELINES="rosame_i_24 rosame_i_milp_24" VIP_PX_OUT=benchmark/running_results_imgexp_pixel_24 VIP_PX_ARGS="--learn-timeout $T --resize native" \
   sbatch --constraint rtx_4090 --exclude cs-4090-09 --array=15-19 scripts/cluster_image/pixel_fold.sbatch $M
 VIP_PX_BASELINES="rosame_i_26 rosame_i_milp_26" VIP_PX_OUT=benchmark/running_results_imgexp_pixel_26 VIP_PX_ARGS="--epochs 5000 --budget-mode fixed --learn-timeout $T --resize native" \
-  sbatch --constraint rtx_pro_6000 --mem 48G --array=15-19 scripts/cluster_image/pixel_fold.sbatch $M
+  sbatch --constraint rtx_pro_6000 --array=15-19 scripts/cluster_image/pixel_fold.sbatch $M
 ```
 
 B uses the first two commands with its own manifest (blocksworld 0-4, hanoi
