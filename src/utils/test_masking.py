@@ -108,3 +108,19 @@ def test_pisam_drops_at_pile_precondition_when_pile2_is_mistyped(depot_domain, p
         problem9_files["trajectory"], problem9_files["masking"], depot_domain,
     )
     assert "at-pile" not in _drop_preconditions(depot_domain, without_problem)
+
+
+def test_masking_info_lines_are_written_in_sorted_order(tmp_path: Path) -> None:
+    from src.utils.masking import save_masking_info
+
+    class _Named:
+        def __init__(self, text: str) -> None:
+            self.text = text
+
+        def __str__(self) -> str:
+            return self.text
+
+    state = {_Named("(on b a)"), _Named("(clear c)"), _Named("(on a b)")}
+    save_masking_info(tmp_path, "problem0", [state, set()])
+
+    assert (tmp_path / "problem0.masking_info").read_text() == "(clear c), (on a b), (on b a)\n\n"
