@@ -759,3 +759,80 @@ a requeued pack skips the runs whose rows exist.
 36 / 1.4, blocksworld 23 / 1.6). About 170 GPU-hours on 7 slots: everything
 by about 14:00 to 20:00 on 2026-12-06; depot and gripper by about 04:00 to
 08:00 on 2026-12-06, if 48 GB cards are granted as slots free.
+
+### Cluster limits for GPU jobs (IT's email, applied 2026-12-06 12:50)
+
+Rules: at most 24 GB host memory per GPU, and the default CPUs per GPU (6 on
+the `gpu` partition). Our pixel jobs asked for 48 GB and up to 12 CPUs.
+
+Measured host memory (`sacct` MaxRSS of the batch step) and cores used
+(TotalCPU / Elapsed), completed tasks:
+
+| Jobs | Tasks | Host memory peak | Cores used |
+|---|---|---|---|
+| 600 s fold tasks, original size (blocksworld, hanoi, npuzzle) | 15 | 1.8 to 3.0 GB | 1.0 to 1.15 |
+| 600 s fold tasks, 70% (depot, gripper) | 10 | 2.1 to 3.3 GB | 1.0 to 1.3 |
+| 5,000-epoch single runs (depot, gripper, hanoi, npuzzle; both arms) | 48 | 1.5 to 2.7 GB | 0.7 to 1.2 |
+| depot packs (2 or 3 runs) | 20 | 3.5 to 5.8 GB | 1.6 to 2.5 |
+| hanoi packs (2 runs) | 24 | 3.1 to 4.6 GB | 1.4 to 2.1 |
+| gripper packs (2 runs) | 3 | 2.1 GB | 1.0 to 1.1 |
+| npuzzle packs (4 to 6 runs) | 8 | 7.2 to 10.7 GB | 2.8 to 4.6 |
+| original-size depot fold 0, running (26 min in) | 1 | 3.5 GB so far | |
+| original-size gripper fold 4, running (1 h 30 in) | 1 | 3.6 GB so far | |
+
+The arm (with or without MILP) makes no visible difference. Nothing needs
+more than 24 GB or more than 6 cores; a run uses about one core, so 6 cores
+carry the packs of up to 3 (gripper, blocksworld) and carried the packs of 6
+(npuzzle used at most 4.6). No packing level was changed.
+
+Pending jobs changed in place with `scontrol update` (running tasks untouched):
+
+| Job | Change |
+|---|---|
+| `pk-blocksworld` 25143348 (tasks 0-17) | 48 GB to 24 GB, 8 CPUs to 6 |
+| `pk-gripper` 25143347 (tasks 3-28) | 48 GB to 24 GB, 8 CPUs to 6 |
+| `vip-px-depot` 25130910 (tasks 16-19) | 48 GB to 24 GB |
+| `vip-px-gripper` 25130881 (tasks 20, 22, 23) | 48 GB to 24 GB |
+
+Not changed: `e5k-blocks` 25141155 and `e5k-blocks-milp` 25141156 already
+ask for 24 GB and 4 CPUs. Running: `pk-npuzzle` 25143350_8 (48 GB, 12 CPUs;
+peak 10.5 GB so far) and the two original-size tasks (48 GB, 4 CPUs).
+Templates: `pixel_pack.sbatch` and `pack_probe.sbatch` now ask for 24 GB and
+no CPU count; `pixel_fold.sbatch` and `pixel_cell.sbatch` 12 GB and 4 CPUs;
+the README's `--mem 48G` is gone. `serve_vlm.sbatch` (48 GB) and
+`serve_qwen4.sbatch` (60 GB) are other sessions' files and were not touched.
+
+### 5,000-epoch rerun: state on 2026-12-06 12:45
+
+| Domain | ROSAME-I 26 | ROSAME-I 26+MILP | State |
+|---|---|---|---|
+| depot 70% | 30 of 30 | 30 of 30 | done |
+| hanoi | 30 of 30 | 30 of 30 | done |
+| npuzzle | 30 of 30 | 27 of 30 | last pack running |
+| gripper 70% | 8 of 30 | 7 of 30 | fold 0 and 3 packs done; 26 packs pending |
+| blocksworld | 0 of 30 | 0 of 30 | 12 timing tasks and 18 packs pending |
+
+No task or run has failed. Every finished row has 5,000 epochs and
+`epochs_exhausted`. The pending gripper and blocksworld jobs wait for 48 GB
+Ada cards (reason Priority; 219 pending jobs on the cluster ask for that
+card; the scheduler's estimate for ours is 2026-12-08 12:20). The account
+holds 4 of its 7 GPU slots.
+
+Interim means over the finished cells (from the cluster copies; not yet
+merged or re-scored), beside the 600 s rows:
+
+| Domain, arm | Solved, 600 s | Solved, 5,000 epochs | False plans, 5,000 epochs | Precision / recall, 5,000 epochs | Fold 0 minutes per run (min / median / max) |
+|---|---|---|---|---|---|
+| depot 70%, ROSAME-I 26 | 0% | 0% (30 cells) | 0% | 0.57 / 0.63 | 24 / 31 / 43 |
+| depot 70%, +MILP | 0% | 0% (30) | 97% | 0.75 / 0.64 | 60 / 78 / 112 |
+| gripper 70%, ROSAME-I 26 | 0% | 0% (8) | 0% | 0.78 / 0.56 | 17 / 27 / 40 |
+| gripper 70%, +MILP | 0% | 0% (7) | 100% | 1.00 / 0.70 | 42 / 58 / 84 |
+| hanoi, ROSAME-I 26 | 53% | 67% (30) | 18% | 0.81 / 0.87 | 24 / 27 / 30 |
+| hanoi, +MILP | 45% | 92% (30) | 5% | 0.84 / 0.98 | 79 / 83 / 86 |
+| npuzzle, ROSAME-I 26 | 48% | 95% (30) | 5% | 0.85 / 0.84 | 90 / 93 / 95 |
+| npuzzle, +MILP | 0% | 100% (27) | 0% | 0.88 / 1.00 | 224 / 227 / 232 |
+
+So far: depot's 0% is not an artefact of the 600 s clock (60 of 60 cells
+still at 0%); gripper points the same way on 15 of 60 cells; npuzzle with
+MILP was an artefact of the clock (0% to 100%), and npuzzle without MILP and
+both hanoi arms also improve.
