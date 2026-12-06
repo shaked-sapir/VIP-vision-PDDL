@@ -123,7 +123,7 @@ class LLMObjectDetector(ObjectDetector, ABC):
         print(f"Detecting objects with temperature = {self.temperature}")
         detected_objects = self._detect_once(image, self.temperature, examples)
         type_to_objects: Dict[str, List[str]] = defaultdict(list)
-        for obj in detected_objects:
+        for obj in sorted(detected_objects):
             name, type_ = obj.split(":")
             type_to_objects[type_].append(name)
 
