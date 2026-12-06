@@ -308,3 +308,71 @@ gripper, depot and hanoi took 2 h 10 min beside blocksworld's.
   `--dependency=afterany:25149570`, so the run never holds two GPUs.
 - Freeze jobs from pinned commit `0d81bf0c3`: depot 25163176, gripper
   25163178, hanoi 25163180.
+
+### Blocksworld, second pass (2026-12-06 08:43 to 11:24)
+
+Job 25163208, 2 shards x 5 images in flight, beside npuzzle's 32 on the same
+card. 865 calls for 865 distinct images, one fingerprint
+(`776bf6197d72...`), 0 failed images, 0 claim files; the per-problem pass read
+all 26,425 interior frames from the cache (0 calls, 2,500 usage rows).
+
+| Domain | Interior frames | Atoms | Mask | Flip | Small corpus flip | Worst predicate (flip; false positives / false negatives) | Small corpus worst |
+|---|---|---|---|---|---|---|---|
+| blocksworld | 26,425 | 1,083,425 | 0.014% (157 atoms, all `on`) | 0.48% | 0.13% | `on` 0.78% (23 / 5,143) | `on` 0.22% (0 / 2) |
+
+`on` is the only predicate with errors: 5,143 of 58,554 true `on` facts are
+read false (8.8%). `clear`, `ontable`, `holding` and `handempty` have none.
+The rate is 3.7 times the small corpus's (4 blocks there, 5 here), on the
+same predicate and the same side.
+
+Also, at the coordinator's request:
+
+- Npuzzle's cache checked while running (09:50): one fingerprint folder
+  (`d3d81ea9e462...`), 469 entries and 32 claims in flight, and the server's
+  completed requests since the first pass (823) equal 469 npuzzle + 354
+  blocksworld entries.
+- The unordered list came from `LLMObjectDetector.detect`, which built
+  `type_to_objects` from a set. It now iterates the detected objects sorted
+  (commit `a9a2f2ff0`), and `test_fingerprint_hash_seed.py` builds every
+  domain's detector and classifier under two `PYTHONHASHSEED` values and
+  compares fingerprints and prompts (it fails on the code before the two
+  fixes). The fingerprints of the five large corpora are the same before and
+  after that change, under hash seeds 1, 7 and 123, and equal the cluster's
+  cache folders. The cluster folder stays on `0d81bf0c3`.
+
+## Part 4: folds and arms
+
+### Folds
+
+`freeze_folds.sbatch benchmark/run_config_large_image_qwen.yaml <domain>`
+(`--test-states`), pinned commit `0d81bf0c3`. `run_params.json` of each
+frozen experiment records `gt_setup: init_final`, `test_states_rule:
+min_distinct`, `cv_scheme: kfold`, 5 folds; 25 cells per domain. Every one of
+the 500 test problems of every fold has test states.
+
+| Domain | Freeze job | Duration | Test states per fold |
+|---|---|---|---|
+| gripper | 25163178 | 56 min | 4,117 to 4,218 |
+| hanoi | 25163180 | 1 h 16 min | 3,357 to 3,472 |
+| depot | 25163176 | 1 h 25 min | 3,192 to 3,342 |
+| blocksworld | 25164913 | (running since 11:27) | |
+
+### Arms
+
+`symbolic_cell.sbatch` over `image_large_qwen_symbolic_cell_manifest.csv`,
+one task per (fold, training size), 6 CPUs, 24 GB (48 GB for size 2,000);
+each fold's test states copied into the live experiment once beforehand
+(`copy_frozen_test_states.sh`).
+
+| Domain | Rows | Jobs (sizes 10 to 500 / size 2,000) | Submitted |
+|---|---|---|---|
+| gripper | 50-74 | 25163535 / 25163536 | 09:37 |
+| depot | 25-49 | 25164914 / 25164916 | 11:29 |
+| hanoi | 75-99 | 25164918 / 25164919 | 11:29 |
+| blocksworld | 0-24 | (after its freeze) | |
+
+**Failure (mine):** depot's and hanoi's freezes ended at 10:03 and 09:54, but
+the laptop loop that was to submit their arm arrays never fired (a shell
+word-splitting mistake made it watch the whole queue instead of the freeze
+job). Found at 11:27 and submitted by hand: about 1.5 h lost for those two
+domains. The loop was stopped before it could submit anything.
