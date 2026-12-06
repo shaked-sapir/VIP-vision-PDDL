@@ -271,8 +271,9 @@ gripper, depot and hanoi took 2 h 10 min beside blocksworld's.
   inferred files and the cache holds 1,856 entries, so only the per-problem
   log rows are missing. `append_usage` now takes the log's advisory lock
   (test in `test_infer_image_subset.py`, same commit).
-- The laptop's VPN was down again from before 06:00 to 08:29; the waiter
-  did not report the arrays' end until then. No effect on the cluster.
+- The laptop's VPN was down again until 08:29 (start not recorded; the
+  arrays ended at 07:58 and the waiter reported it only at 08:30). No effect
+  on the cluster.
 
 ### Rates on interior frames (depot, gripper, hanoi)
 
