@@ -1,15 +1,19 @@
-- key: vlm_model=gpt-5.2__reasoning=off__example_protocol=shared__gt_setup=init
-  label: "gpt-5.2 \xB7 reasoning off \xB7 init GT"
+- key: vlm_model=qwen3.8-27b__reasoning=on__example_protocol=shared__gt_setup=init_final
+  label: "qwen3.8-27b \xB7 reasoning on \xB7 init+final GT"
   experiment_dir:
-    blocksworld: benchmark/running_results/blocksworld/large-corpora__image-mini__N=100
+    blocksworld: benchmark/running_results/blocksworld/large-corpora__image__vlm=qwen3.8-27b__reason=on__fs=shared__setup=init_final
+    depot: benchmark/running_results/depot/large-corpora__image__vlm=qwen3.8-27b__reason=on__fs=shared__setup=init_final
+    gripper: benchmark/running_results/gripper/large-corpora__image__vlm=qwen3.8-27b__reason=on__fs=shared__setup=init_final
+    hanoi: benchmark/running_results/hanoi/large-corpora__image__vlm=qwen3.8-27b__reason=on__fs=shared__setup=init_final
   display_names:
-    PISAM: PI-SAM (init GT)
-    PISAM_MILP_LOOP__schema=pre_and_add__m=4: NPI-SAM (init GT)
-    ROSAME_24: ROSAME (init GT)
+    PISAM: PI-SAM (init+final GT)
+    PISAM_MILP_LOOP__gt=all_gt_states__schema=pre_and_add__m=4: NPI-SAM (init+final
+      GT)
+    ROSAME_24: ROSAME (init+final GT)
     ROSAME_MILP_24: ROSAME+MILP (init+final GT)
   include_algorithms:
   - PISAM
-  - PISAM_MILP_LOOP__schema=pre_and_add__m=4
+  - PISAM_MILP_LOOP__gt=all_gt_states__schema=pre_and_add__m=4
   - ROSAME_24
   - ROSAME_MILP_24
   exclude_algorithms: []
