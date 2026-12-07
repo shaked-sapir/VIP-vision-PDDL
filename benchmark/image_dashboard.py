@@ -81,7 +81,8 @@ def display_name(label: str, setup: GtSetup, row_setup: Optional[str] = None) ->
     if arm in PIXEL_ARMS:
         size = next((knob.split("=", 1)[1] for knob in knobs if knob.startswith("res=")), None)
         resolution = "" if size is None else ", native res" if size == "native" else f", res {size}"
-        return PIXEL_ARMS[arm].replace(")", f"{resolution})")
+        budget = ", no time limit" if "budget=none" in knobs else ""
+        return PIXEL_ARMS[arm].replace(")", f"{resolution}{budget})")
     return label
 
 

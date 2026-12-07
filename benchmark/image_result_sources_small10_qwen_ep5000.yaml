@@ -1,0 +1,42 @@
+# The 5,000-epoch, no-time-limit rerun of the ROSAME-I 26 arms on the
+# 10-problem Qwen init+final experiment (docs/image-experiments-small-qwen.md),
+# one mirrored root per domain and arm. The rows sit beside the 600 s rows.
+#   python -m benchmark.merge_result_roots --config benchmark/image_result_sources_small10_qwen_ep5000.yaml
+
+target: benchmark/running_results
+
+sources:
+  - root: benchmark/running_results_small10_pixel26_ep5000_blocksworld_rosame_i_26
+    experiments: &experiment "TO=600__image-small10__vlm=qwen3.8-27b__reason=on__fs=shared__setup=init_final"
+    labels: &labels
+      - ROSAME-I_26__res=native__ep=5000__mode=fixed__budget=none
+      - ROSAME-I_MILP_26__res=native__ep=5000__mode=fixed__budget=none
+      - ROSAME-I_26__res=420__ep=5000__mode=fixed__budget=none
+      - ROSAME-I_MILP_26__res=420__ep=5000__mode=fixed__budget=none
+  - root: benchmark/running_results_small10_pixel26_ep5000_blocksworld_rosame_i_milp_26
+    experiments: *experiment
+    labels: *labels
+  - root: benchmark/running_results_small10_pixel26_ep5000_depot_rosame_i_26
+    experiments: *experiment
+    labels: *labels
+  - root: benchmark/running_results_small10_pixel26_ep5000_depot_rosame_i_milp_26
+    experiments: *experiment
+    labels: *labels
+  - root: benchmark/running_results_small10_pixel26_ep5000_gripper_rosame_i_26
+    experiments: *experiment
+    labels: *labels
+  - root: benchmark/running_results_small10_pixel26_ep5000_gripper_rosame_i_milp_26
+    experiments: *experiment
+    labels: *labels
+  - root: benchmark/running_results_small10_pixel26_ep5000_hanoi_rosame_i_26
+    experiments: *experiment
+    labels: *labels
+  - root: benchmark/running_results_small10_pixel26_ep5000_hanoi_rosame_i_milp_26
+    experiments: *experiment
+    labels: *labels
+  - root: benchmark/running_results_small10_pixel26_ep5000_npuzzle_rosame_i_26
+    experiments: *experiment
+    labels: *labels
+  - root: benchmark/running_results_small10_pixel26_ep5000_npuzzle_rosame_i_milp_26
+    experiments: *experiment
+    labels: *labels

@@ -914,3 +914,130 @@ Every run was stopped by the 600 s clock. The original-size rows are the ones
 that count for the 600 s experiment; the 70% rows stay beside them under
 their own label and are the base of the 5,000-epoch rerun. The two sizes
 agree: no test problem solved in either, and near-equal precision and recall.
+
+### 5,000-epoch rerun: final result (2026-12-08)
+
+All 300 runs exist, each with 5,000 epochs and `stop_reason: epochs_exhausted`
+(checked on every row). Every SLURM task ended COMPLETED with exit code 0 and
+no pack reported a failed run; no log holds a traceback or an out-of-memory
+error. Two more packs were preempted and requeued (gripper: 25143347_3 after
+1 h 13 min on 2026-12-06, 25166973_23 after 3 min); a requeued pack skips the
+runs whose rows exist and restarts the others. Correction to the entry of
+12:46 on 2026-12-06: of the old gripper packs cancelled then, task 3 had
+already run once and been preempted; it was pending again when cancelled. The
+CANCELLED records of `pk-gripper` and `pk-blocksworld` are that repacking.
+Three laptop-side waiters died with the VPN on 2026-12-07; the cluster jobs
+were not affected.
+
+Rows pulled from the ten out roots, merged beside the 600 s rows
+(`benchmark/image_result_sources_small10_qwen_ep5000.yaml`, 300 rows, labels
+`ROSAME-I_26__res=<native|420>__ep=5000__mode=fixed__budget=none` and the same
+for `ROSAME-I_MILP_26`), and every row of the experiment re-scored under
+`min_distinct` again (240 rows in blocksworld, hanoi and npuzzle, 300 in depot
+and gripper; all scored). Tables below:
+`python -m benchmark.image_budget_comparison --experiment <experiment> --hardware-prefix benchmark/running_results_small10_pixel26_ep5000`.
+
+**600 s against 5,000 epochs** (mean over the 30 cells of each arm; same
+folds, inputs, image size and seed; predictive metrics under `min_distinct`;
+depot and gripper at 70% size in both versions):
+
+| Domain | Arm | Version | Cells | Solved | False plans | Precision / recall | Applicability P / R | Effects P / R | Epochs min / median / max |
+|---|---|---|---|---|---|---|---|---|---|
+| blocksworld | ROSAME-I 26 | 600 s | 30 | 28% | 60% | 0.76 / 0.53 | 0.58 / 1.00 | 0.95 / 0.28 | 1599 / 2477 / 4258 |
+| blocksworld | ROSAME-I 26 | 5,000 epochs | 30 | 28% | 60% | 0.76 / 0.54 | 0.58 / 1.00 | 0.95 / 0.29 | 5000 / 5000 / 5000 |
+| blocksworld | ROSAME-I 26+MILP | 600 s | 30 | 72% | 22% | 0.93 / 0.84 | 0.89 / 1.00 | 1.00 / 0.74 | 1058 / 1338 / 1954 |
+| blocksworld | ROSAME-I 26+MILP | 5,000 epochs | 30 | 78% | 22% | 0.94 / 0.86 | 0.89 / 1.00 | 1.00 / 0.78 | 5000 / 5000 / 5000 |
+| depot | ROSAME-I 26 | 600 s | 30 | 0% | 0% | 0.56 / 0.62 | 0.97 / 0.98 | 0.37 / 0.70 | 1191 / 1562 / 2338 |
+| depot | ROSAME-I 26 | 5,000 epochs | 30 | 0% | 0% | 0.57 / 0.63 | 1.00 / 1.00 | 0.35 / 0.72 | 5000 / 5000 / 5000 |
+| depot | ROSAME-I 26+MILP | 600 s | 30 | 0% | 80% | 0.74 / 0.58 | 0.83 / 1.00 | 0.99 / 0.43 | 634 / 728 / 888 |
+| depot | ROSAME-I 26+MILP | 5,000 epochs | 30 | 0% | 97% | 0.75 / 0.64 | 0.92 / 1.00 | 0.98 / 0.56 | 5000 / 5000 / 5000 |
+| gripper | ROSAME-I 26 | 600 s | 30 | 0% | 0% | 0.78 / 0.54 | 0.55 / 0.89 | 1.00 / 0.38 | 928 / 1588 / 2887 |
+| gripper | ROSAME-I 26 | 5,000 epochs | 30 | 0% | 0% | 0.78 / 0.58 | 0.69 / 0.97 | 1.00 / 0.45 | 5000 / 5000 / 5000 |
+| gripper | ROSAME-I 26+MILP | 600 s | 30 | 0% | 100% | 1.00 / 0.70 | 0.59 / 1.00 | 1.00 / 0.83 | 622 / 846 / 1191 |
+| gripper | ROSAME-I 26+MILP | 5,000 epochs | 30 | 0% | 100% | 1.00 / 0.70 | 0.59 / 1.00 | 1.00 / 0.83 | 5000 / 5000 / 5000 |
+| hanoi | ROSAME-I 26 | 600 s | 30 | 53% | 18% | 0.78 / 0.78 | 0.68 / 0.99 | 1.00 / 0.72 | 1571 / 1834 / 2138 |
+| hanoi | ROSAME-I 26 | 5,000 epochs | 30 | 67% | 18% | 0.81 / 0.87 | 0.76 / 1.00 | 1.00 / 0.83 | 5000 / 5000 / 5000 |
+| hanoi | ROSAME-I 26+MILP | 600 s | 30 | 45% | 7% | 0.79 / 0.79 | 0.74 / 0.99 | 1.00 / 0.76 | 596 / 640 / 680 |
+| hanoi | ROSAME-I 26+MILP | 5,000 epochs | 30 | 92% | 5% | 0.84 / 0.98 | 0.95 / 1.00 | 1.00 / 0.97 | 5000 / 5000 / 5000 |
+| npuzzle | ROSAME-I 26 | 600 s | 30 | 48% | 8% | 0.70 / 0.46 | 0.17 / 1.00 | 1.00 / 0.36 | 515 / 532 / 545 |
+| npuzzle | ROSAME-I 26 | 5,000 epochs | 30 | 95% | 5% | 0.85 / 0.84 | 0.61 / 1.00 | 1.00 / 0.77 | 5000 / 5000 / 5000 |
+| npuzzle | ROSAME-I 26+MILP | 600 s | 30 | 0% | 0% | 0.95 / 0.29 | 0.04 / 1.00 | 1.00 / 0.00 | 235 / 248 / 257 |
+| npuzzle | ROSAME-I 26+MILP | 5,000 epochs | 30 | 100% | 0% | 0.88 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 | 5000 / 5000 / 5000 |
+
+**Does the conclusion change?**
+
+- **Depot: no.** 0 of 30 cells solve a test problem in either arm at 5,000
+  epochs, as at 600 s. With MILP the models now produce a plan that fails on
+  97% of the test problems (80% at 600 s). Precision and recall barely move.
+  The failure is not an artefact of the 600 s clock.
+- **Gripper: no.** 0 of 30 cells in either arm. With MILP every test problem
+  gets a false plan in both versions and the scores are identical to two
+  decimals; without MILP recall rises from 0.54 to 0.58 and nothing is solved.
+- **Npuzzle with MILP: yes.** 0% solved at 600 s (235 to 257 epochs) becomes
+  100% at 5,000 epochs, with recall 1.00 and all four predictive metrics at
+  1.00. The 600 s result was an artefact of the clock.
+- **Npuzzle without MILP: yes, it improves.** 48% to 95% solved.
+- **Hanoi: it improves.** Without MILP 53% to 67%; with MILP 45% to 92%, so
+  the order of the two arms flips: at 600 s MILP looked harmful, at 5,000
+  epochs it helps.
+- **Blocksworld: no.** Without MILP 28% in both versions; with MILP 72% to
+  78%.
+
+**Time of one 5,000-epoch run.** Unshared runs only: fold 0, one run on one
+card with nothing else on it, 6 training sizes per arm. Minutes are the
+runner's `training_seconds` (learning only, evaluation excluded). A MILP run
+makes one solve per epoch after 50 warm-up epochs.
+
+| Domain | Arm | Card | Unshared runs | Minutes per run: min / median / max | Peak GPU memory (GB) | MILP solves per run: min / median / max | Solve seconds per run: min / median / max |
+|---|---|---|---|---|---|---|---|
+| blocksworld | ROSAME-I 26 | RTX 6000 Ada Generation | 6 | 12 / 23 / 30 | 5.5 to 17.5 | none | none |
+| blocksworld | ROSAME-I 26+MILP | RTX 6000 Ada Generation | 6 | 26 / 39 / 47 | 5.5 to 17.5 | 4950 / 4950 / 4950 | 476 / 583 / 824 |
+| depot | ROSAME-I 26 | RTX 6000 Ada Generation | 6 | 24 / 31 / 43 | 6.8 to 19.5 | none | none |
+| depot | ROSAME-I 26+MILP | RTX 6000 Ada Generation | 6 | 60 / 78 / 112 | 6.8 to 19.5 | 4950 / 4950 / 4950 | 1496 / 1702 / 2708 |
+| gripper | ROSAME-I 26 | RTX 6000 Ada Generation | 6 | 17 / 27 / 40 | 9.8 to 22.9 | none | none |
+| gripper | ROSAME-I 26+MILP | RTX 6000 Ada Generation | 6 | 42 / 58 / 84 | 9.8 to 22.9 | 4950 / 4950 / 4950 | 928 / 991 / 1808 |
+| hanoi | ROSAME-I 26 | GeForce RTX 4090 | 6 | 24 / 27 / 30 | 4.5 to 9.3 | none | none |
+| hanoi | ROSAME-I 26+MILP | GeForce RTX 4090 | 6 | 79 / 83 / 86 | 4.5 to 9.3 | 4950 / 4950 / 4950 | 2222 / 2279 / 2323 |
+| npuzzle | ROSAME-I 26 | GeForce RTX 4090 | 6 | 90 / 93 / 95 | 1.8 to 3.3 | none | none |
+| npuzzle | ROSAME-I 26+MILP | GeForce RTX 4090 | 6 | 224 / 227 / 232 | 1.8 to 3.3 | 4950 / 4950 / 4950 | 5543 / 5700 / 5784 |
+
+Minutes per run by number of training trajectories (the same 6 unshared runs
+per arm, one per size, so each entry is a single run):
+
+| Domain | Arm | 3 | 4 | 5 | 6 | 7 | 8 |
+|---|---|---|---|---|---|---|---|
+| blocksworld | ROSAME-I 26 | 12 | 18 | 16 | 29 | 28 | 30 |
+| blocksworld | ROSAME-I 26+MILP | 26 | 37 | 27 | 40 | 42 | 47 |
+| depot | ROSAME-I 26 | 25 | 24 | 26 | 39 | 36 | 43 |
+| depot | ROSAME-I 26+MILP | 60 | 78 | 65 | 78 | 112 | 87 |
+| gripper | ROSAME-I 26 | 17 | 23 | 25 | 30 | 36 | 40 |
+| gripper | ROSAME-I 26+MILP | 42 | 72 | 50 | 54 | 84 | 62 |
+| hanoi | ROSAME-I 26 | 24 | 25 | 27 | 28 | 30 | 30 |
+| hanoi | ROSAME-I 26+MILP | 79 | 80 | 83 | 84 | 84 | 86 |
+| npuzzle | ROSAME-I 26 | 93 | 90 | 91 | 94 | 92 | 95 |
+| npuzzle | ROSAME-I 26+MILP | 225 | 232 | 224 | 228 | 231 | 226 |
+
+**Which rows shared a card.** Recorded per row in
+`<out root>/hardware/<cell>.json` (`shared_processes`, `mps`, node, card).
+Shared runs' seconds are not timings; their accuracy is comparable with the
+unshared runs'. The fold 1 to 4 runs of a domain ran on whatever card fitted,
+so those rows mix two card types in blocksworld and gripper.
+
+| Domain | Arm | Alone on the card | Shared (processes on the card: runs) | Cards |
+|---|---|---|---|---|
+| blocksworld | ROSAME-I 26 | 16 | 2: 14 | GeForce RTX 4090 x19, RTX 6000 Ada Generation x11 |
+| blocksworld | ROSAME-I 26+MILP | 16 | 2: 14 | GeForce RTX 4090 x19, RTX 6000 Ada Generation x11 |
+| depot | ROSAME-I 26 | 6 | 2: 12, 3: 12 | RTX 6000 Ada Generation x30 |
+| depot | ROSAME-I 26+MILP | 6 | 2: 12, 3: 12 | RTX 6000 Ada Generation x30 |
+| gripper | ROSAME-I 26 | 23 | 2: 7 | RTX 6000 Ada Generation x16, GeForce RTX 4090 x14 |
+| gripper | ROSAME-I 26+MILP | 23 | 2: 7 | RTX 6000 Ada Generation x16, GeForce RTX 4090 x14 |
+| hanoi | ROSAME-I 26 | 6 | 2: 24 | GeForce RTX 4090 x30 |
+| hanoi | ROSAME-I 26+MILP | 6 | 2: 24 | GeForce RTX 4090 x30 |
+| npuzzle | ROSAME-I 26 | 6 | 4: 4, 5: 5, 6: 15 | GeForce RTX 4090 x30 |
+| npuzzle | ROSAME-I 26+MILP | 6 | 4: 4, 5: 5, 6: 15 | GeForce RTX 4090 x30 |
+
+Caveats: one seed per cell; the 5,000-epoch rows were scored on the cluster
+under the old test-state rule and re-scored here; depot and gripper are at 70%
+size in this comparison (their original-size 600 s rows are in the section
+above and agree with the 70% ones); only the 600 s rows are bounded by the
+experiment's `TO=600`.
