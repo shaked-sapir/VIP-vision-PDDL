@@ -97,7 +97,7 @@ def test_the_large_qwen_config_is_the_stage_one_setup() -> None:
                 "planning_timeout_seconds", "epochs", "rosame_convergence", "mip_traces",
                 "batch_size", "normalize_base_loss", "rosame_seed", "train_per_trajectory"):
         assert shared[key] == simulated[key], key
-    assert [d["domain_key"] for d in config["domains"]] == ["blocksworld", "depot", "gripper", "hanoi"]
+    assert [d["domain_key"] for d in config["domains"]] == ["blocksworld", "depot", "gripper", "hanoi", "npuzzle"]
 
 
 def test_only_the_configured_training_sizes_can_be_selected() -> None:
