@@ -1041,3 +1041,29 @@ under the old test-state rule and re-scored here; depot and gripper are at 70%
 size in this comparison (their original-size 600 s rows are in the section
 above and agree with the 70% ones); only the 600 s rows are bounded by the
 experiment's `TO=600`.
+
+### Depot and gripper at original size, 5,000 epochs, no time limit (submitted 2026-12-08)
+
+User request: the two ROSAME-I 26 arms on depot and gripper at 800x600 with
+5,000 epochs and no time limit, same folds, 60 runs, as a third version beside
+the 600 s rows (both sizes) and the 5,000-epoch rows at 70%.
+
+`pixel_cell.sbatch` over `image_small10_qwen_ep5000_native_pixel_cell_manifest.csv`
+(rows 180 to 299), one run per task and per card, on the 96 GB cards
+(`rtx_pro_6000`), `--nice=1000` so they take a slot only when nothing else of
+ours can, 8 h limit, 12 GB host memory and 4 CPUs (the original-size 600 s
+fold tasks peaked at 2.9 to 4.4 GB of host memory). Out roots
+`benchmark/running_results_small10_pixel26_ep5000native_<domain>_<arm>`,
+labels `ROSAME-I_26__res=native__ep=5000__mode=fixed__budget=none` and the
+same for `ROSAME-I_MILP_26`. Every run is unshared; fold 0 is the timing
+sample as before. A task ends when its run ends.
+
+| Array | Job |
+|---|---|
+| depot, ROSAME-I 26 | 25202549 |
+| depot, +MILP | 25202550 |
+| gripper, ROSAME-I 26 | 25202551 |
+| gripper, +MILP | 25202552 |
+
+Expected cost from the 600 s rows' epoch rates at original size: about 53
+GPU-hours. Not yet in the report tables.
