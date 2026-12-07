@@ -92,3 +92,96 @@ Commit `4ea802e54` at `bgu:projects/VIP-large-pixel` (code only).
 The batch sizes are first guesses from the small corpora's peaks (MiB per
 trajectory x longest trajectory, scaled by pixel count); the probes replace
 them with measurements. Plan and ETA follow the results.
+
+## Size-10 measurements: results (2026-12-08 01:54)
+
+All 5 statistic jobs and all 14 probes ended COMPLETED, exit code 0, no error
+in any log. Statistic jobs: 2.5 min (npuzzle) to 21 min (gripper) for 31,425
+to 42,579 frames. In every probe cell the longest trajectory equals the
+longest of the size-50 and size-100 cells (14 frames in blocksworld, 21 in
+hanoi and gripper, 19 in depot and npuzzle), and a batch is padded to the
+fold's longest trajectory, so the GPU peaks below hold for every size.
+
+| Domain | Batch | Card | Peak GPU memory | Seconds per epoch, 10 traces, no MILP | Extra seconds per solving epoch (of which solver) | Host memory peak |
+|---|---|---|---|---|---|---|
+| blocksworld | 10 | 48 GB Ada | 24.1 GB | 0.53 | | 2.3 GB |
+| blocksworld | 5 | RTX 4090 | 13.4 GB | 0.65 | 0.54 (0.39) | 2.1 GB |
+| hanoi | 10 | 48 GB Ada | 26.8 GB | 0.67 | | 2.3 GB |
+| hanoi | 5 | RTX 4090 | 13.9 GB | 0.94 | 1.17 (0.87) | 2.1 GB |
+| npuzzle | 10 | RTX 4090 | 6.6 GB | 1.26 | 2.96 (2.09) | 1.9 GB |
+| depot | 4 | 48 GB Ada | 32.0 GB | 1.77 | | 3.8 GB |
+| depot | 2 | RTX 4090 | 16.1 GB | 2.49 | 0.98 (0.85) | 3.6 GB |
+| gripper | 4 | 48 GB Ada | 32.2 GB | 1.79 | | 3.2 GB |
+| gripper | 2 | RTX 4090 | 17.8 GB | 1.87 | 0.47 (0.37) | 2.9 GB |
+
+Seconds per epoch are `training_seconds` over the epochs run and include
+loading the 10 traces and building the network (a few seconds in 50 to 250),
+so they are slightly high. The MILP arm's GPU peak equals the DL arm's.
+Evaluation time on 500 test problems: being measured in a CPU job (25203083).
+
+## Plan (written 2026-12-08 02:10, not submitted)
+
+**Batch per domain.** The 48 GB Ada cards had two-day queues this week and
+the RTX 4090s were idle by the dozen, so every batch is sized to fit a 24 GB
+card and the jobs accept `rtx_4090|rtx_6000`:
+
+| Domain | Batch (traces) | Expected GPU peak | Steps per epoch at 10 / 50 / 100 | Why |
+|---|---|---|---|---|
+| blocksworld | 8 | about 20 GB (2.15 GB per trace + 2.6) | 2 / 7 / 13 | largest that leaves 4 GB on a 24.5 GB card |
+| hanoi | 7 | about 19 GB (2.6 GB per trace + 1.0) | 2 / 8 / 15 | same; 8 would reach 21.6 GB |
+| depot | 2 | 16.1 GB (measured) | 5 / 25 / 50 | 3 would need 24 GB; batch 5 fits 48 GB (40 GB) and is 29% faster per epoch, but those cards are the scarce ones |
+| gripper | 2 | 17.8 GB (measured) | 5 / 25 / 50 | 3 would need 25 GB; batch 4 on 48 GB is only 4% faster per epoch |
+| npuzzle | 10 | 6.6 GB (measured) | 1 / 5 / 10 | three runs share one RTX 4090 under MPS (measured on the small corpus: 3.4x to 3.9x the throughput at 4 runs); a batch of 32 would fill the card with one run at 13% GPU utilisation |
+
+The authors' batch is 128 traces; every batch here is smaller, and the batch
+is in the row label (`__bs=<n>`).
+
+**Jobs.** One run per task (`pixel_cell.sbatch`; npuzzle in packs of three
+through `pixel_pack.sbatch` under MPS), `--epochs 5000 --budget-mode fixed
+--learn-timeout 1000000 --snapshot-seconds 3600 --batch-size <b>
+--norm-cache-dir benchmark/norm_cache --defer-evaluation --row-tag
+budget=none`, 24 GB host memory at most (12 GB for sizes 10 and 50; a
+size-100 fold of depot or gripper holds about 11 GB of frames), default CPUs.
+A GPU task ends when training ends; one CPU job per run then scores its two
+rows (`--evaluate-pending`). Out roots, one per domain and arm:
+`benchmark/running_results_large_pixel26_<domain>_<arm>`. Rows:
+`ROSAME-I_26__res=native__ep=5000__mode=fixed__bs=<b>__budget=none` and
+`...__bs=<b>__to=3600`, and the same for `ROSAME-I_MILP_26`.
+
+**Queue order.** Sizes ascending inside every array, so all size-10 and
+size-50 rows of all domains exist before the size-100 runs dominate; depot
+and gripper at `nice` 0, blocksworld and hanoi 5, npuzzle 10 (packed, it
+needs few slots), so no domain is starved. Npuzzle is added when its freeze
+has all five folds (4 of 5 at 02:10).
+
+**Cost**, from the measured seconds per trace and epoch (they scale with the
+number of traces) and the measured MILP extra per solving epoch:
+
+| Domain | Hours per run without MILP at 10 / 50 / 100 | With MILP | Card-hours, 30 runs |
+|---|---|---|---|
+| blocksworld | 0.9 / 4.5 / 9.0 | 1.6 / 5.3 / 9.8 | 156 |
+| hanoi | 1.3 / 6.5 / 13.1 | 2.9 / 8.1 / 14.7 | 233 |
+| depot | 3.5 / 17.3 / 34.6 | 4.8 / 18.6 / 35.9 | 574 |
+| gripper | 2.6 / 13.0 / 26.0 | 3.2 / 13.6 / 26.6 | 425 |
+| npuzzle | 1.8 / 8.8 / 17.5 | 5.8 / 12.8 / 21.6 | 341 unshared, about 115 packed by three |
+| Total | | | about 1,500 |
+
+Size 100 is 62% of the cost, size 50 31%, size 10 6%.
+
+**ETA.** About 1,500 card-hours on 7 slots is 9 days if every slot is ours
+around the clock: about 2026-12-17, later for whatever the other sessions'
+jobs and the low-priority small-corpora runs take. All size-10 rows: about one
+day after start; all size-50 rows: about three and a half days.
+
+**Risks and what would cut the cost.**
+- A run has no mid-run checkpoint: a preemption loses the whole run (up to 36
+  hours for depot at size 100). On RTX 4090 nodes one preemption was seen in
+  the last three days (a 3-minute-old pack); on the 48 GB and 96 GB nodes ten.
+  If long runs get preempted, checkpoint and resume in the trainer is the fix
+  and is not built.
+- The 3,600 s snapshot comes before 5,000 epochs in every run except
+  blocksworld at size 10 without MILP (about 54 minutes), whose two rows will
+  be identical and marked so.
+- Dropping size 100 leaves about 570 card-hours (3.5 days); three folds
+  instead of five leaves about 900 (5.5 days); depot at batch 5 on 48 GB cards
+  would save about 160 card-hours if those cards were available.
