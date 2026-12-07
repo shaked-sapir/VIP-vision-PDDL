@@ -86,6 +86,7 @@ from benchmark.experiment_running_helpers.result_builders import evaluate_and_bu
 from benchmark.experiment_running_helpers.resume import FOLD_RESULT_FILENAME
 from benchmark.experiment_running_helpers.statistics import count_total_transitions_and_gt
 from src.milp.converter import GtAnchoring
+from src.utils.atomic_json import read_json_or_none, write_json_atomic
 from src.utils.gt_setup import GtSetup
 
 #: ``--gt-setup`` value that hands the runners no setup.
@@ -197,6 +198,19 @@ def _copy_shared_fields(fold_result_path: Path) -> dict:
     return {}
 
 
+#: Entries a ``--defer-evaluation`` run learned and a later pass scores.
+PENDING_ROWS_FILENAME = "pending_rows.json"
+
+
+def same_scores_row(row: dict, algorithm: str, algorithm_specific: dict) -> dict:
+    """A copy of a scored row under another label, marked as holding the same model."""
+    return {
+        **row,
+        "algorithm": algorithm,
+        "algorithm_specific": {**algorithm_specific, "same_model_as": row["algorithm"]},
+    }
+
+
 def row_label_suffix(staged_root: Optional[Path], row_tag: Optional[str]) -> str:
     """What every row label of a run gains: the staged-observations tag, then ``row_tag``."""
     staged = "" if staged_root is None else f"__{ROW_TAG}"
@@ -216,6 +230,8 @@ def backfill_cell(
     out_root: Optional[Path] = None,
     staged_root: Optional[Path] = None,
     row_tag: Optional[str] = None,
+    defer_evaluation: bool = False,
+    evaluate_pending: bool = False,
 ) -> str:
     """Backfill one cell. Returns a status string: done | dry | skip | gated | invalid.
 
@@ -232,6 +248,10 @@ def backfill_cell(
     ones, and every row label gains ``__s0=noisy``.
 
     ``row_tag``, when given, is appended to every row label as ``__<row_tag>``.
+
+    ``defer_evaluation`` learns and leaves the rows unscored in the output
+    cell's ``pending_rows.json``; ``evaluate_pending`` learns nothing and scores
+    what such a run left there.
     """
     parsed = parse_cell_name(cell.name)
     if parsed is None:
@@ -254,11 +274,16 @@ def backfill_cell(
     out_cell = cell if out_root is None else output_cell(out_root, cell).resolve()
     domain_ref = out_cell / "domain_reference.pddl"
     fold_result_path = out_cell / FOLD_RESULT_FILENAME
-    existing = existing_algorithms(fold_result_path)
+    pending = read_pending_rows(out_cell)
+    existing = existing_algorithms(fold_result_path) + [e["algorithm"] for e in pending]
     label_suffix = row_label_suffix(staged_root, row_tag)
+    extra_row_suffix = row_label_suffix(staged_root, None)
     labels = {id(r): r.row_name(cell / "domain_reference.pddl") + label_suffix for r in baselines}
     todo = [r for r in baselines if force or labels[id(r)] not in existing]
-    if not todo:
+    if evaluate_pending and not pending:
+        print(f"  [SKIP] {cell.name}: nothing pending evaluation")
+        return "skip"
+    if not todo and not evaluate_pending:
         print(f"  [SKIP] {cell.name}: all requested baselines already present")
         return "skip"
 
@@ -275,6 +300,14 @@ def backfill_cell(
 
     test_states = find_test_states(cell)
     test_states_str = str(test_states.resolve()) if test_states is not None else None
+
+    if evaluate_pending:
+        shared = _copy_shared_fields(cell / FOLD_RESULT_FILENAME) or _copy_shared_fields(fold_result_path)
+        _score_entries(pending, out_cell, domain_ref, bench_name, fold, num_trajs, gt_rate,
+                       test_problem_paths, test_states_str, shared, fold_result_path,
+                       planning_timeout)
+        (out_cell / PENDING_ROWS_FILENAME).unlink()
+        return "done"
 
     staged_cell = None if staged_root is None else output_cell(staged_root, cell)
     observations = (
@@ -313,9 +346,111 @@ def backfill_cell(
         _learn_and_score(
             todo, prepared, out_cell, domain_ref, bench_name, fold, num_trajs, gt_rate,
             test_problem_paths, test_states_str, shared, fold_result_path,
-            planning_timeout, learn_timeout, label_suffix,
+            planning_timeout, learn_timeout, label_suffix, extra_row_suffix,
+            defer_evaluation,
         )
     return "done"
+
+
+def read_pending_rows(cell: Path) -> List[dict]:
+    """The learned-but-unscored entries of a cell; empty when there are none."""
+    return read_json_or_none(cell / PENDING_ROWS_FILENAME) or []
+
+
+def _learn_entries(
+    runner,
+    prepared: List[Tuple[Path, Optional[Path], Path, set]],
+    work_cell: Path,
+    domain_ref: Path,
+    learn_timeout: int,
+    label_suffix: str,
+    extra_row_suffix: str,
+) -> List[dict]:
+    """Run one runner and return its rows-to-be: the run's own, then its ``extra_rows``.
+
+    An entry holds ``algorithm``, ``model``, ``learning_time_seconds`` and
+    ``algorithm_specific``; an extra row marked ``same_as_final`` holds
+    ``same_scores_as`` (the run's own label) and no model.
+    """
+    algo_name = runner.row_name(domain_ref) + label_suffix
+    print(f"  [{algo_name}] {work_cell.name}: learning...")
+    learn_start = time.perf_counter()
+    model, extra_info = runner.learn(
+        domain_path=domain_ref,
+        prepared_trajectories=prepared,
+        work_dir=work_cell,
+        timeout_seconds=learn_timeout,
+    )
+    learn_time = time.perf_counter() - learn_start
+    extra_info = extra_info or {}
+    extra_rows = extra_info.pop("extra_rows", [])
+
+    entries = [{"algorithm": algo_name, "model": model, "learning_time_seconds": learn_time,
+                "algorithm_specific": extra_info}]
+    for extra in extra_rows:
+        entry = {
+            "algorithm": f"{runner.row_name(domain_ref)}{extra_row_suffix}__{extra['label_tag']}",
+            "model": extra["model"],
+            "learning_time_seconds": extra.get("learning_time_seconds", learn_time),
+            "algorithm_specific": extra["algorithm_specific"],
+        }
+        if extra.get("same_as_final"):
+            entry["same_scores_as"] = algo_name
+        entries.append(entry)
+    for entry in entries:
+        if entry["model"]:
+            model_dir = work_cell / "baseline_models" / entry["algorithm"]
+            model_dir.mkdir(parents=True, exist_ok=True)
+            (model_dir / "model.pddl").write_text(entry["model"])
+    return entries
+
+
+def _score_entries(
+    entries: List[dict],
+    work_cell: Path,
+    domain_ref: Path,
+    bench_name: str,
+    fold: int,
+    num_trajs: int,
+    gt_rate: int,
+    test_problem_paths: List[str],
+    test_states_str: Optional[str],
+    shared: dict,
+    fold_result_path: Path,
+    planning_timeout: int,
+) -> None:
+    """Evaluate each entry and merge its row; a ``same_scores_as`` entry repeats that row's scores."""
+    null_metrics = {k: None for k in NULL_METRIC_KEYS}
+    scored: dict = {}
+
+    # AMLGym's problem_solving writes ./tmp to the cwd — work inside the cell
+    # (same protection as run_fold).
+    original_cwd = os.getcwd()
+    os.chdir(work_cell)
+    try:
+        for entry in entries:
+            name = entry["algorithm"]
+            if entry.get("same_scores_as"):
+                row = same_scores_row(scored[entry["same_scores_as"]], name,
+                                      entry["algorithm_specific"])
+            else:
+                print(f"  [{name}] {work_cell.name}: evaluating...")
+                row = evaluate_and_build_result(
+                    entry["model"], name, bench_name, fold, num_trajs, gt_rate,
+                    test_problem_paths, domain_ref, work_cell.parent,
+                    null_metrics, work_cell,
+                    total_transitions=shared.get("total_transitions"),
+                    total_gt_transitions=shared.get("total_gt_transitions"),
+                    learning_time_seconds=entry["learning_time_seconds"],
+                    algorithm_specific=entry["algorithm_specific"],
+                    planning_timeout=planning_timeout,
+                    test_states_path=test_states_str,
+                )
+            scored[name] = row
+            merge_row(fold_result_path, row)
+            print(f"  [{name}] {work_cell.name}: row merged into {fold_result_path}")
+    finally:
+        os.chdir(original_cwd)
 
 
 def _learn_and_score(
@@ -334,51 +469,32 @@ def _learn_and_score(
     planning_timeout: int,
     learn_timeout: int,
     label_suffix: str = "",
+    extra_row_suffix: str = "",
+    defer_evaluation: bool = False,
 ) -> None:
-    """Run each runner on ``prepared`` inside ``work_cell`` and merge its row.
+    """Run each runner on ``prepared`` inside ``work_cell`` and merge its rows.
 
-    ``label_suffix`` is appended to every runner's row label.
+    ``label_suffix`` is appended to every runner's row label. A runner's report
+    may hold ``extra_rows``: further models of the same run, each scored as its
+    own row labelled ``<row name><extra_row_suffix>__<label_tag>``; an entry
+    marked ``same_as_final`` repeats the run's own scores. With
+    ``defer_evaluation`` nothing is scored: the entries are appended to the
+    cell's ``pending_rows.json`` for a later ``--evaluate-pending`` pass.
     """
-    null_metrics = {k: None for k in NULL_METRIC_KEYS}
-
-    # AMLGym's problem_solving writes ./tmp to the cwd — work inside the cell
-    # (same protection as run_fold).
-    original_cwd = os.getcwd()
-    os.chdir(work_cell)
-    try:
-        for runner in runners:
-            algo_name = runner.row_name(domain_ref) + label_suffix
-            print(f"  [{algo_name}] {work_cell.name}: learning...")
-            learn_start = time.perf_counter()
-            model, extra_info = runner.learn(
-                domain_path=domain_ref,
-                prepared_trajectories=prepared,
-                work_dir=work_cell,
-                timeout_seconds=learn_timeout,
-            )
-            learn_time = time.perf_counter() - learn_start
-
-            if model:
-                model_dir = work_cell / "baseline_models" / algo_name
-                model_dir.mkdir(parents=True, exist_ok=True)
-                (model_dir / "model.pddl").write_text(model)
-
-            print(f"  [{algo_name}] {work_cell.name}: evaluating...")
-            row = evaluate_and_build_result(
-                model, algo_name, bench_name, fold, num_trajs, gt_rate,
-                test_problem_paths, domain_ref, work_cell.parent,
-                null_metrics, work_cell,
-                total_transitions=shared.get("total_transitions"),
-                total_gt_transitions=shared.get("total_gt_transitions"),
-                learning_time_seconds=learn_time,
-                algorithm_specific=extra_info or {},
-                planning_timeout=planning_timeout,
-                test_states_path=test_states_str,
-            )
-            merge_row(fold_result_path, row)
-            print(f"  [{algo_name}] {work_cell.name}: row merged into {fold_result_path}")
-    finally:
-        os.chdir(original_cwd)
+    for runner in runners:
+        entries = _learn_entries(runner, prepared, work_cell, domain_ref, learn_timeout,
+                                 label_suffix, extra_row_suffix)
+        if defer_evaluation:
+            pending = read_pending_rows(work_cell)
+            names = {entry["algorithm"] for entry in entries}
+            write_json_atomic(work_cell / PENDING_ROWS_FILENAME,
+                              [e for e in pending if e["algorithm"] not in names] + entries)
+            print(f"  [{entries[0]['algorithm']}] {work_cell.name}: "
+                  f"{len(entries)} row(s) left for --evaluate-pending")
+            continue
+        _score_entries(entries, work_cell, domain_ref, bench_name, fold, num_trajs, gt_rate,
+                       test_problem_paths, test_states_str, shared, fold_result_path,
+                       planning_timeout)
 
 
 # ── Parallel execution (one process per cell) ──────────────────────────────
@@ -423,6 +539,8 @@ def _backfill_cell_worker(
     out_root: Optional[Path] = None,
     staged_root: Optional[Path] = None,
     row_tag: Optional[str] = None,
+    defer_evaluation: bool = False,
+    evaluate_pending: bool = False,
 ) -> Tuple[str, str]:
     """Process-pool entry point: resolve runners locally (no pickling of torch
     objects across processes) and backfill one cell.
@@ -448,6 +566,7 @@ def _backfill_cell_worker(
             planning_timeout=planning_timeout, learn_timeout=learn_timeout,
             force=force, dry_run=False, regime=regime, out_root=out_root,
             staged_root=staged_root, row_tag=row_tag,
+            defer_evaluation=defer_evaluation, evaluate_pending=evaluate_pending,
         )
         return cell_str, status
     except Exception as e:  # keep one failing cell from killing the whole run
@@ -496,6 +615,10 @@ def _runner_kwargs(args: argparse.Namespace) -> dict:
         kwargs["nolam_seed"] = args.nolam_seed
     if getattr(args, "nolam_log_space", None) is not None:
         kwargs["nolam_log_space"] = args.nolam_log_space
+    if getattr(args, "norm_cache_dir", None) is not None:
+        kwargs["norm_cache_dir"] = args.norm_cache_dir
+    if getattr(args, "snapshot_seconds", None) is not None:
+        kwargs["snapshot_seconds"] = args.snapshot_seconds
     if args.budget_mode is not None:
         kwargs["budget_mode"] = args.budget_mode
     elif args.ignore_budget:
@@ -524,6 +647,20 @@ def main() -> None:
     ap.add_argument("--planning-timeout", type=int, default=60)
     ap.add_argument("--learn-timeout", type=int, default=300,
                     help="Timeout passed to the baseline's learn() (seconds).")
+    ap.add_argument("--defer-evaluation", action="store_true",
+                    help="Learn and save the models, score nothing: the rows wait in "
+                         "the output cell's pending_rows.json (for a GPU job that "
+                         "should not hold its card during evaluation).")
+    ap.add_argument("--evaluate-pending", action="store_true",
+                    help="Learn nothing: score the rows an earlier --defer-evaluation "
+                         "run left in each output cell.")
+    ap.add_argument("--norm-cache-dir", type=Path, default=None,
+                    help="ICAPS-26 pixel arms: cache the corpus image statistic "
+                         "under this folder instead of beside the corpus.")
+    ap.add_argument("--snapshot-seconds", type=float, default=None,
+                    help="ICAPS-26 pixel arms: also score the model a run stopped at "
+                         "this many seconds would have emitted, as a second row "
+                         "tagged __to=<seconds> in place of --row-tag.")
     ap.add_argument("--row-tag", default=None, metavar="TAG",
                     help="Append __TAG to every row label of this run, e.g. "
                          "budget=none for runs whose --learn-timeout is not binding.")
@@ -761,6 +898,7 @@ def main() -> None:
                 learn_timeout=args.learn_timeout,
                 force=args.force, dry_run=args.dry_run, regime=regime,
                 out_root=out_root, staged_root=staged_root, row_tag=args.row_tag,
+                defer_evaluation=args.defer_evaluation, evaluate_pending=args.evaluate_pending,
             )
         return
 
@@ -777,6 +915,7 @@ def main() -> None:
                 args.train_per_trajectory, args.resize,
                 with_gt_setup(_runner_kwargs(args), gt_setup),
                 regime, out_root, staged_root, args.row_tag,
+                args.defer_evaluation, args.evaluate_pending,
             ): cell
             for bench_name, cell, problem_dir, regime, gt_setup in tasks
         }

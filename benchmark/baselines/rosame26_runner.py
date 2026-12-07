@@ -33,6 +33,7 @@ from pddl_plus_parser.lisp_parsers import DomainParser
 from pddl_plus_parser.models import Domain
 
 from benchmark.algorithm_adapters.best_checkpoint import BestModelTracker as _BestModelTracker
+from benchmark.algorithm_adapters.anytime_snapshots import SnapshotWriter, TimeLimitSnapshot
 from benchmark.baselines.base_runner import BaselineRunner
 from benchmark.baselines.image_fold_inputs import infer_bench_key, resolve_fold_inputs
 from benchmark.baselines.regime import DegradationRegime
@@ -64,6 +65,9 @@ _EPOCHS: Dict[str, int] = {
     "gripper": 600,
     "depot": 600,
 }
+
+#: The upstream batch size, in traces; a run at another size carries it in its label.
+_BATCH_DEFAULT: int = 128
 
 #: Epochs the timing probe runs before the budget is re-projected (§1.2). Small
 #: enough to be a rounding error against the budget, large enough that build and
@@ -121,9 +125,16 @@ class Rosame26BaselineRunner(BaselineRunner):
         batch_size: int = 128,
         budget_mode: str = BudgetMode.PREFLIGHT.value,
         gt_setup: GtSetupOption = None,
+        norm_cache_dir: Optional[Path] = None,
+        snapshot_seconds: Optional[float] = None,
     ) -> None:
         """
         Args:
+            norm_cache_dir: Where the corpus image statistic is cached when the
+                corpus folder is not to be written; ``None`` caches beside it.
+            snapshot_seconds: Also emit the model a run stopped at this many
+                seconds would have emitted, as the report's ``extra_rows``
+                entry tagged ``to=<seconds>``; the run goes on to its own end.
             gt_setup: The experiment's ground-truth setup. The network takes
                 both endpoint states as inputs, so the arm runs only under
                 ``init_final`` (or with no setup); :meth:`supports` gates it
@@ -149,7 +160,8 @@ class Rosame26BaselineRunner(BaselineRunner):
                 the best-loss model rather than the final epoch's.
 
         Raises:
-            ValueError: on an unknown ``budget_mode`` or ``gt_setup``.
+            ValueError: on an unknown ``budget_mode`` or ``gt_setup``, or on
+                ``snapshot_seconds`` in ``converge`` mode.
         """
         self.gt_setup = runner_gt_setup(gt_setup)
         try:
@@ -165,6 +177,10 @@ class Rosame26BaselineRunner(BaselineRunner):
         self.resize = resize
         self.epochs = epochs
         self.batch_size = batch_size
+        self.norm_cache_dir = None if norm_cache_dir is None else Path(norm_cache_dir)
+        if snapshot_seconds is not None and self.budget_mode is BudgetMode.CONVERGE:
+            raise ValueError("snapshot_seconds is not defined for budget_mode 'converge'")
+        self.snapshot_seconds = snapshot_seconds
         self._bench_cache: Dict[Path, Tuple[str, Domain]] = {}
 
     # ------------------------------------------------------------- identity
@@ -225,6 +241,8 @@ class Rosame26BaselineRunner(BaselineRunner):
             parts.append(f"__ep={self._resolve_epochs(bench)}")
         if self.budget_mode is not BudgetMode.PREFLIGHT:
             parts.append(f"__mode={self.budget_mode.value}")
+        if self.batch_size != _BATCH_DEFAULT:
+            parts.append(f"__bs={self.batch_size}")
         return "".join(parts)
 
     # ------------------------------------------------------------- settings
@@ -433,6 +451,68 @@ class Rosame26BaselineRunner(BaselineRunner):
 
         return check
 
+    def _snapshot_check(self, snapshot: TimeLimitSnapshot, trainer_ref: Dict,
+                        bench: str, partial_domain: Domain):
+        """The per-epoch hook that captures the time-limited model; never stops the run."""
+        import torch
+
+        from src.milp.rosame26_emitter import emit_pddl
+
+        def render() -> str:
+            with torch.no_grad():
+                return emit_pddl(trainer_ref["trainer"].domain_model, bench, partial_domain)
+
+        def check(history: List[Dict[str, float]]) -> bool:
+            snapshot.observe(len(history), render, loss=float(history[-1]["total_loss"]))
+            return False
+
+        return check
+
+    def _snapshot_row(self, snapshot: TimeLimitSnapshot, report: Dict) -> Dict:
+        """The ``extra_rows`` entry of the chosen seed's time-limited model.
+
+        A run that ended before the limit has no snapshot: the entry then says
+        the row is the final row's, and carries no model.
+        """
+        from src.milp.rosame26_emitter import (
+            DegenerateModelError,
+            check_not_degenerate,
+            effect_counts,
+            empty_schema_fraction,
+        )
+
+        carried = {key: report[key] for key in (
+            "resize", "batch_size", "effective_batch_size", "steps_per_epoch", "n_traces",
+            "base_seed", "device") if key in report}
+        if not snapshot.captured:
+            return {
+                "label_tag": f"to={int(self.snapshot_seconds)}",
+                "model": None,
+                "same_as_final": True,
+                "algorithm_specific": dict(
+                    carried, time_limit_seconds=self.snapshot_seconds, reached_limit=False,
+                    ran_epochs=len(report["loss_history"]), stop_reason=report["stop_reason"],
+                    training_seconds=report["training_seconds"]),
+            }
+        counts = effect_counts(snapshot.text)
+        try:
+            check_not_degenerate(snapshot.text)
+            is_degenerate = False
+        except DegenerateModelError:
+            is_degenerate = True
+        return {
+            "label_tag": f"to={int(self.snapshot_seconds)}",
+            "model": snapshot.text,
+            "same_as_final": False,
+            "learning_time_seconds": snapshot.elapsed_at_capture,
+            "algorithm_specific": dict(
+                carried, time_limit_seconds=self.snapshot_seconds, reached_limit=True,
+                ran_epochs=snapshot.epochs, stop_reason="timeout",
+                training_seconds=snapshot.elapsed_at_capture, effect_counts=counts,
+                empty_schema_fraction=empty_schema_fraction(counts), degenerate=is_degenerate,
+                loss_history=report["loss_history"][: snapshot.epochs]),
+        }
+
     # ---------------------------------------------------------------- learn
 
     def learn(
@@ -500,13 +580,17 @@ class Rosame26BaselineRunner(BaselineRunner):
             bench,
             assets_root=run_dir / "grounding",
             resize=self._resolve_resize(bench),
+            stats_cache_dir=self.norm_cache_dir,
         )
+        effective_batch = min(self.batch_size, len(fold.kept))
 
         report: Dict = {
             "epochs": epochs,
             "budget": budget,
             "resize": self._resolve_resize(bench),
             "batch_size": self.batch_size,
+            "effective_batch_size": effective_batch,
+            "steps_per_epoch": -(-len(fold.kept) // effective_batch),
             "n_seeds": self.n_seeds,
             "base_seed": self.base_seed,
             "n_traces": len(fold.kept),
@@ -531,6 +615,7 @@ class Rosame26BaselineRunner(BaselineRunner):
         seed_rounds: Dict[int, List[Dict]] = {}
         degenerate: Dict[int, str] = {}
         skipped_seeds: List[int] = []
+        seed_snapshots: Dict[int, TimeLimitSnapshot] = {}
 
         for index in range(self.n_seeds):
             seed = self.base_seed + index
@@ -549,11 +634,21 @@ class Rosame26BaselineRunner(BaselineRunner):
             parameters.update(self.parameter_overrides())
             tracker = _BestModelTracker(self.budget_mode is BudgetMode.CONVERGE)
             trainer_ref: Dict = {}
+            epoch_hook = self._stop_check(tracker, trainer_ref)
+            if self.snapshot_seconds is not None:
+                seed_snapshots[seed] = TimeLimitSnapshot(
+                    SnapshotWriter(run_dir / f"seed_{seed}" / "time_snapshots"),
+                    self.snapshot_seconds,
+                    elapsed=lambda: time.perf_counter() - start,
+                )
+                epoch_hook = self._snapshot_check(
+                    seed_snapshots[seed], trainer_ref, bench, partial_domain
+                )
             trainer = Rosame26Trainer(
                 run_dir / f"seed_{seed}",
                 parameters,
                 mip_repairer=None,
-                stop_check=self._stop_check(tracker, trainer_ref),
+                stop_check=epoch_hook,
                 timeout_check=timeout_check,
                 seconds_left=seconds_left,
             )
@@ -636,5 +731,7 @@ class Rosame26BaselineRunner(BaselineRunner):
             report["early_stopping"] = seed_stops
         if seed_rounds:
             report["milp_rounds"] = seed_rounds
+        if self.snapshot_seconds is not None:
+            report["extra_rows"] = [self._snapshot_row(seed_snapshots[chosen], report)]
         (run_dir / "model.pddl").write_text(seed_models[chosen])
         return seed_models[chosen], report

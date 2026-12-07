@@ -139,3 +139,13 @@ def test_a_row_tag_is_appended_after_the_staged_tag():
     assert row_label_suffix(None, None) == ""
     assert row_label_suffix(None, "budget=none") == "__budget=none"
     assert row_label_suffix(Path("staged"), "budget=none") == "__s0=noisy__budget=none"
+
+
+def test_a_same_scores_row_keeps_the_scores_and_names_its_source():
+    from benchmark.backfill_baseline import same_scores_row
+
+    row = {"algorithm": "ARM__budget=none", "solving_ratio": 0.5, "algorithm_specific": {"epochs": 5000}}
+    copy = same_scores_row(row, "ARM__to=3600", {"reached_limit": False})
+    assert copy["algorithm"] == "ARM__to=3600" and copy["solving_ratio"] == 0.5
+    assert copy["algorithm_specific"] == {"reached_limit": False, "same_model_as": "ARM__budget=none"}
+    assert row["algorithm"] == "ARM__budget=none"

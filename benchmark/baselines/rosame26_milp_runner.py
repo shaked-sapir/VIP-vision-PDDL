@@ -65,11 +65,15 @@ class Rosame26MilpRunner(Rosame26BaselineRunner):
         mip_time_limit: float = MIP_TIME_LIMIT,
         encoding_config: Optional[MilpEncodingConfig] = None,
         gt_setup: GtSetupOption = None,
+        norm_cache_dir: Optional[Path] = None,
+        snapshot_seconds: Optional[float] = None,
     ) -> None:
         """
         Args:
             gt_setup: The experiment's ground-truth setup; only ``init_final``
                 (or none) is supported, as for the DL-only arm.
+            norm_cache_dir: As for the DL-only arm.
+            snapshot_seconds: As for the DL-only arm.
             pre_mip_epochs: Epochs of DL-only warm-up before the first solve.
             mip_traces: Traces per solve; the FIFO selector takes the first this
                 many offered in an epoch.
@@ -85,6 +89,8 @@ class Rosame26MilpRunner(Rosame26BaselineRunner):
             batch_size=batch_size,
             budget_mode=budget_mode,
             gt_setup=gt_setup,
+            norm_cache_dir=norm_cache_dir,
+            snapshot_seconds=snapshot_seconds,
         )
         self.pre_mip_epochs = pre_mip_epochs
         self.mip_traces = mip_traces

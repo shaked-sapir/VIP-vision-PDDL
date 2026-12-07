@@ -110,6 +110,34 @@ class TestEpochBudget:
         runner = Rosame26BaselineRunner(epochs=_EPOCH_DEFAULT)
         assert runner.row_name(_domain_file(tmp_path, "blocks")) == "ROSAME-I_26"
 
+    def test_an_off_default_batch_size_is_suffixed_last(self, tmp_path: Path) -> None:
+        runner = Rosame26BaselineRunner(epochs=5000, budget_mode="fixed", batch_size=8)
+        assert (
+            runner.row_name(_domain_file(tmp_path, "blocks"))
+            == "ROSAME-I_26__ep=5000__mode=fixed__bs=8"
+        )
+
+    def test_the_upstream_batch_size_gets_no_suffix(self, tmp_path: Path) -> None:
+        runner = Rosame26BaselineRunner(epochs=5000, batch_size=128)
+        assert runner.row_name(_domain_file(tmp_path, "blocks")) == "ROSAME-I_26__ep=5000"
+
+    def test_a_time_snapshot_is_refused_in_converge_mode(self) -> None:
+        with pytest.raises(ValueError):
+            Rosame26BaselineRunner(budget_mode="converge", snapshot_seconds=3600)
+
+    def test_a_run_that_ended_before_the_limit_has_no_second_model(self, tmp_path: Path) -> None:
+        from benchmark.algorithm_adapters.anytime_snapshots import SnapshotWriter, TimeLimitSnapshot
+
+        runner = Rosame26BaselineRunner(budget_mode="fixed", snapshot_seconds=3600)
+        snapshot = TimeLimitSnapshot(SnapshotWriter(tmp_path), 3600, elapsed=lambda: 10.0)
+        entry = runner._snapshot_row(snapshot, {
+            "loss_history": [{"total_loss": 1.0}] * 4, "stop_reason": "epochs_exhausted",
+            "training_seconds": 10.0, "batch_size": 128})
+        assert entry["label_tag"] == "to=3600"
+        assert entry["model"] is None and entry["same_as_final"] is True
+        assert entry["algorithm_specific"]["reached_limit"] is False
+        assert entry["algorithm_specific"]["ran_epochs"] == 4
+
     def test_both_suffixes_compose(self, tmp_path: Path) -> None:
         runner = Rosame26BaselineRunner(epochs=5000, resize=224)
         assert (

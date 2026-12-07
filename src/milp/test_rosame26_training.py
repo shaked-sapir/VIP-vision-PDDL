@@ -571,3 +571,123 @@ def test_without_seconds_left_the_limit_passes_as_is(
     parameters["mip_time_limit"] = 12.0
     Rosame26Trainer(assets / "uncapped", parameters, mip_repairer=repairer).train(fold)
     assert repairer.time_limits == [12.0, 12.0]
+
+
+# --------------------------------------------------------------------------- #
+# folds larger than the batch                                                  #
+# --------------------------------------------------------------------------- #
+
+
+def _batched_trainer(assets: Path, name: str, *, epoch: int = 2, seed: int = 0,
+                     pre_mip_epoch: Optional[int] = None,
+                     repairer: Optional[RecordingRepairer] = None, **hooks) -> Rosame26Trainer:
+    """A trainer whose batch (2 traces) is smaller than the three-trace fold."""
+    parameters = default_parameters(
+        domain=DOMAIN, domain_assets_root=assets, epoch=epoch, batch_size=2,
+        pre_mip_epoch=epoch if pre_mip_epoch is None else pre_mip_epoch,
+        device="cpu", seed=seed,
+    )
+    return Rosame26Trainer(assets / name, parameters, mip_repairer=repairer, **hooks)
+
+
+def _spy_on_loss(trainer: Rosame26Trainer) -> List[Tuple[List[int], float]]:
+    """Record ``(batch indices, total loss)`` of every step."""
+    steps: List[Tuple[List[int], float]] = []
+    original = trainer.loss
+
+    def spy(outputs, targets, indices=(), mip_pseudo_labels=None, lengths=None):
+        losses = original(outputs, targets, indices, mip_pseudo_labels, lengths)
+        steps.append((indices.tolist(), float(losses["total_loss"].detach())))
+        return losses
+
+    trainer.loss = spy
+    return steps
+
+
+def test_an_epoch_covers_every_trace_once_in_batches(assets: Path, fold: PaddedTraces) -> None:
+    trainer = _batched_trainer(assets, "minibatch_cover")
+    steps = _spy_on_loss(trainer)
+    trainer.train(fold)
+
+    assert [len(indices) for indices, _ in steps] == [2, 1, 2, 1]
+    for epoch in range(2):
+        seen = sorted(i for indices, _ in steps[2 * epoch: 2 * epoch + 2] for i in indices)
+        assert seen == [0, 1, 2]
+
+
+def test_the_batch_order_is_reproducible_from_the_seed(assets: Path, fold: PaddedTraces) -> None:
+    first = _batched_trainer(assets, "minibatch_a", seed=3)
+    second = _batched_trainer(assets, "minibatch_b", seed=3)
+    first_steps, second_steps = _spy_on_loss(first), _spy_on_loss(second)
+    first.train(fold)
+    second.train(fold)
+
+    assert [indices for indices, _ in first_steps] == [indices for indices, _ in second_steps]
+    assert [loss for _, loss in first_steps] == [loss for _, loss in second_steps]
+
+
+def test_the_epoch_record_is_the_mean_over_its_batches(assets: Path, fold: PaddedTraces) -> None:
+    trainer = _batched_trainer(assets, "minibatch_record")
+    steps = _spy_on_loss(trainer)
+    history = trainer.train(fold)
+
+    assert len(history) == 2
+    for epoch, record in enumerate(history):
+        batch_losses = [loss for _, loss in steps[2 * epoch: 2 * epoch + 2]]
+        assert record["total_loss"] == pytest.approx(sum(batch_losses) / 2)
+
+
+def test_a_solving_epoch_offers_every_batch_and_solves_once(
+    assets: Path, fold: PaddedTraces
+) -> None:
+    repairer = RecordingRepairer()
+    _batched_trainer(assets, "minibatch_milp", epoch=3, pre_mip_epoch=1, repairer=repairer).train(fold)
+
+    assert repairer.clears == 3
+    assert repairer.updates == [1, 1, 2, 2]
+    assert repairer.solves == [1, 2]
+
+
+def test_the_epoch_hook_fires_once_per_epoch_not_per_batch(
+    assets: Path, fold: PaddedTraces
+) -> None:
+    seen: List[int] = []
+    _batched_trainer(
+        assets, "minibatch_hook", epoch=3, stop_check=lambda history: seen.append(len(history)) or False
+    ).train(fold)
+
+    assert seen == [1, 2, 3]
+
+
+def _schema_state(trainer: Rosame26Trainer) -> List[torch.Tensor]:
+    return [schema().detach().clone() for schema in trainer.domain_model.action_schemas]
+
+
+def test_rendering_the_model_mid_run_does_not_change_the_run(
+    assets: Path, fold: PaddedTraces
+) -> None:
+    """The time-limit snapshot reads the schema heads between epochs."""
+    plain = _batched_trainer(assets, "snapshot_off", epoch=4, seed=5)
+    plain_history = plain.train(fold)
+
+    rendered: List[List[List[int]]] = []
+    holder: Dict[str, Rosame26Trainer] = {}
+
+    def render_after_second_epoch(history) -> bool:
+        if len(history) == 2:
+            with torch.no_grad():
+                rendered.append([
+                    torch.argmax(schema(), dim=1).tolist()
+                    for schema in holder["trainer"].domain_model.action_schemas
+                ])
+        return False
+
+    snapped = _batched_trainer(assets, "snapshot_on", epoch=4, seed=5,
+                               stop_check=render_after_second_epoch)
+    holder["trainer"] = snapped
+    snapped_history = snapped.train(fold)
+
+    assert len(rendered) == 1
+    assert [row["total_loss"] for row in plain_history] == [row["total_loss"] for row in snapped_history]
+    for ours, theirs in zip(_schema_state(plain), _schema_state(snapped)):
+        assert torch.equal(ours, theirs)

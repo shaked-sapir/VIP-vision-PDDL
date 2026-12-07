@@ -176,3 +176,55 @@ class SnapshotWriter:
         }
         index_path.write_text(json.dumps(payload, indent=2))
         return index_path
+
+
+class TimeLimitSnapshot:
+    """Captures the model once: at the first epoch boundary past a wall-clock limit.
+
+    That boundary is where a run stopped by the same limit would have ended, so
+    the captured text is the model such a run emits. The run itself goes on.
+    """
+
+    def __init__(
+        self,
+        writer: SnapshotWriter,
+        limit_seconds: float,
+        elapsed: Callable[[], float],
+    ) -> None:
+        """
+        Args:
+            writer: Where the snapshot and its index are written.
+            limit_seconds: The wall-clock limit.
+            elapsed: Seconds on the clock the limit is measured on.
+        """
+        self.limit_seconds = float(limit_seconds)
+        self._writer = writer
+        self._writer.start()
+        self._elapsed = elapsed
+        self.record: Optional[SnapshotRecord] = None
+        self.text: Optional[str] = None
+        self.epochs: Optional[int] = None
+        self.elapsed_at_capture: Optional[float] = None
+
+    @property
+    def captured(self) -> bool:
+        """Whether the limit was passed while the run was still going."""
+        return self.record is not None
+
+    def observe(self, epochs_done: int, render: Callable[[], str],
+                loss: Optional[float] = None) -> None:
+        """Capture ``render()`` if the limit has just been passed; later calls do nothing."""
+        if self.captured:
+            return
+        elapsed = self._elapsed()
+        if elapsed <= self.limit_seconds:
+            return
+        text = render()
+        self.text = text
+        self.epochs = epochs_done
+        self.elapsed_at_capture = elapsed
+        self.record = self._writer.capture(
+            step=epochs_done, trajectory=-1, epoch=epochs_done - 1,
+            render=lambda: text, loss=loss,
+        )
+        self._writer.close()
