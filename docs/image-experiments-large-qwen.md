@@ -402,3 +402,269 @@ its 48 GB request was not lowered.
   cancelled it (my own job) and resubmitted the same four shards against the
   new server as 25172136 at 15:53. Stored images are read from the cache; the
   32 claims the cancelled clients left are taken over by the new ones.
+
+### Arms: outcome
+
+All 100 tasks ended COMPLETED with exit code 0; every domain has 25 cells
+with the four rows (400 rows), and every row has its four predictive metrics
+(no `pred_undefined_reason`). Rows: `PISAM`,
+`PISAM_MILP_LOOP__gt=all_gt_states__schema=pre_and_add__m=4`, `ROSAME_24`,
+`ROSAME_MILP_24`. Pulled to `benchmark/running_results/<domain>/<experiment>/`
+on 2026-12-08; all rows come from the one run, so there was nothing to merge
+from other roots.
+
+| Domain | Task wall time: shortest to longest | First start | Last end | Highest memory peak of a task |
+|---|---|---|---|---|
+| gripper | 32 min to 2 h 21 min | 12-06 09:36 | 12-06 11:57 | 1.6 GB |
+| depot | 1 h 04 min to 3 h 35 min | 12-06 11:30 | 12-06 16:18 | 2.4 GB |
+| hanoi | 1 h 08 min to 5 h 53 min | 12-06 12:06 | 12-06 20:09 | 3.5 GB |
+| blocksworld | 33 min to 2 h 41 min | 12-06 14:16 (submitted 12:41, queued) | 12-06 16:57 | 1.8 GB |
+
+## Part 5: results (stage 1)
+
+Mean over the 5 folds of each (domain, training size). "Solved" and "False
+plans" are shares of the fold's 500 test problems (planning timeout 60 s);
+precision and recall are `precision_overall` / `recall_overall` of the learned
+model against the reference domain; the four predictive metrics are scored on
+the fold's `min_distinct` test states; learning time is the arm's own
+(budget 3,600 s). NPI-SAM is `PISAM_MILP_LOOP` with init and final fixed,
+schema `pre_and_add`, subsets of 4, one solve capped at 60 s. One seed.
+
+#### blocksworld
+
+25 of 25 cells.
+
+| Size | Arm | Folds | Solved | False plans | Precision | Recall | App. precision | App. recall | Eff. precision | Eff. recall | Pred. undefined | Learning time (s): mean / max |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 10 | PI-SAM | 5 | 28% | 72% | 0.94 | 0.97 | 0.78 | 1.00 | 1.00 | 1.00 | 0 | 0 / 0 |
+| 10 | NPI-SAM | 5 | 100% | 0% | 0.94 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 0 | 34 / 36 |
+| 10 | ROSAME | 5 | 100% | 0% | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 0 | 6 / 7 |
+| 10 | ROSAME+MILP | 5 | 100% | 0% | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 0 | 44 / 47 |
+| 50 | PI-SAM | 5 | 28% | 72% | 0.94 | 0.97 | 0.78 | 1.00 | 1.00 | 1.00 | 0 | 1 / 1 |
+| 50 | NPI-SAM | 5 | 100% | 0% | 0.94 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 0 | 85 / 88 |
+| 50 | ROSAME | 5 | 100% | 0% | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 0 | 16 / 17 |
+| 50 | ROSAME+MILP | 5 | 100% | 0% | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 0 | 69 / 71 |
+| 100 | PI-SAM | 5 | 28% | 72% | 0.94 | 0.97 | 0.78 | 1.00 | 1.00 | 1.00 | 0 | 2 / 2 |
+| 100 | NPI-SAM | 5 | 100% | 0% | 0.94 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 0 | 119 / 120 |
+| 100 | ROSAME | 5 | 100% | 0% | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 0 | 32 / 33 |
+| 100 | ROSAME+MILP | 5 | 100% | 0% | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 0 | 101 / 102 |
+| 500 | PI-SAM | 5 | 28% | 72% | 0.94 | 0.97 | 0.78 | 1.00 | 1.00 | 1.00 | 0 | 10 / 10 |
+| 500 | NPI-SAM | 5 | 100% | 0% | 0.94 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 0 | 317 / 324 |
+| 500 | ROSAME | 5 | 100% | 0% | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 0 | 161 / 163 |
+| 500 | ROSAME+MILP | 5 | 100% | 0% | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 0 | 351 / 355 |
+| 2000 | PI-SAM | 5 | 28% | 72% | 0.94 | 0.97 | 0.78 | 1.00 | 1.00 | 1.00 | 0 | 43 / 54 |
+| 2000 | NPI-SAM | 5 | 100% | 0% | 0.94 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 0 | 1215 / 1545 |
+| 2000 | ROSAME | 5 | 100% | 0% | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 0 | 778 / 1332 |
+| 2000 | ROSAME+MILP | 5 | 100% | 0% | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 0 | 1572 / 2701 |
+
+#### depot
+
+25 of 25 cells.
+
+| Size | Arm | Folds | Solved | False plans | Precision | Recall | App. precision | App. recall | Eff. precision | Eff. recall | Pred. undefined | Learning time (s): mean / max |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 10 | PI-SAM | 5 | 56% | 44% | 0.84 | 0.95 | 0.91 | 0.93 | 0.95 | 1.00 | 0 | 1 / 1 |
+| 10 | NPI-SAM | 5 | 99% | 0% | 0.85 | 0.95 | 1.00 | 0.93 | 0.96 | 1.00 | 0 | 99 / 130 |
+| 10 | ROSAME | 5 | 46% | 0% | 0.90 | 0.97 | 1.00 | 1.00 | 0.94 | 1.00 | 0 | 10 / 11 |
+| 10 | ROSAME+MILP | 5 | 44% | 0% | 0.90 | 0.96 | 1.00 | 1.00 | 0.95 | 1.00 | 0 | 127 / 162 |
+| 50 | PI-SAM | 5 | 44% | 56% | 0.84 | 0.95 | 0.84 | 0.93 | 0.95 | 1.00 | 0 | 3 / 4 |
+| 50 | NPI-SAM | 5 | 77% | 0% | 0.86 | 0.96 | 1.00 | 0.92 | 0.97 | 1.00 | 0 | 274 / 457 |
+| 50 | ROSAME | 5 | 46% | 0% | 0.90 | 0.97 | 1.00 | 1.00 | 0.94 | 1.00 | 0 | 27 / 30 |
+| 50 | ROSAME+MILP | 5 | 41% | 0% | 0.90 | 0.96 | 1.00 | 1.00 | 0.94 | 1.00 | 0 | 147 / 174 |
+| 100 | PI-SAM | 5 | 40% | 60% | 0.84 | 0.94 | 0.80 | 0.93 | 0.95 | 1.00 | 0 | 6 / 6 |
+| 100 | NPI-SAM | 5 | 88% | 0% | 0.88 | 0.95 | 1.00 | 0.93 | 1.00 | 1.00 | 0 | 318 / 341 |
+| 100 | ROSAME | 5 | 46% | 0% | 0.90 | 0.97 | 1.00 | 1.00 | 0.94 | 1.00 | 0 | 53 / 56 |
+| 100 | ROSAME+MILP | 5 | 43% | 0% | 0.90 | 0.97 | 1.00 | 1.00 | 0.94 | 1.00 | 0 | 188 / 201 |
+| 500 | PI-SAM | 5 | 39% | 61% | 0.84 | 0.94 | 0.78 | 0.93 | 0.95 | 1.00 | 0 | 30 / 31 |
+| 500 | NPI-SAM | 5 | 95% | 0% | 0.87 | 0.96 | 1.00 | 0.93 | 0.97 | 1.00 | 0 | 1513 / 2400 |
+| 500 | ROSAME | 5 | 46% | 0% | 0.90 | 0.97 | 1.00 | 1.00 | 0.94 | 1.00 | 0 | 311 / 384 |
+| 500 | ROSAME+MILP | 5 | 41% | 0% | 0.90 | 0.96 | 1.00 | 1.00 | 0.94 | 1.00 | 0 | 727 / 911 |
+| 2000 | PI-SAM | 5 | 39% | 61% | 0.84 | 0.94 | 0.78 | 0.93 | 0.95 | 1.00 | 0 | 121 / 146 |
+| 2000 | NPI-SAM | 5 | 85% | 0% | 0.87 | 0.96 | 1.00 | 0.93 | 0.98 | 1.00 | 0 | 3541 / 3612 |
+| 2000 | ROSAME | 5 | 46% | 0% | 0.90 | 0.97 | 1.00 | 1.00 | 0.94 | 1.00 | 0 | 1197 / 1489 |
+| 2000 | ROSAME+MILP | 5 | 46% | 0% | 0.90 | 0.97 | 1.00 | 1.00 | 0.94 | 1.00 | 0 | 2702 / 3294 |
+
+#### gripper
+
+25 of 25 cells.
+
+| Size | Arm | Folds | Solved | False plans | Precision | Recall | App. precision | App. recall | Eff. precision | Eff. recall | Pred. undefined | Learning time (s): mean / max |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 10 | PI-SAM | 5 | 68% | 32% | 0.92 | 0.97 | 0.91 | 0.83 | 1.00 | 1.00 | 0 | 0 / 0 |
+| 10 | NPI-SAM | 5 | 100% | 0% | 0.92 | 1.00 | 1.00 | 0.83 | 1.00 | 1.00 | 0 | 17 / 52 |
+| 10 | ROSAME | 5 | 100% | 0% | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 0 | 7 / 9 |
+| 10 | ROSAME+MILP | 5 | 100% | 0% | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 0 | 53 / 64 |
+| 50 | PI-SAM | 5 | 25% | 75% | 0.92 | 0.93 | 0.72 | 0.83 | 1.00 | 1.00 | 0 | 1 / 1 |
+| 50 | NPI-SAM | 5 | 100% | 0% | 0.92 | 1.00 | 1.00 | 0.83 | 1.00 | 1.00 | 0 | 77 / 120 |
+| 50 | ROSAME | 5 | 100% | 0% | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 0 | 22 / 24 |
+| 50 | ROSAME+MILP | 5 | 100% | 0% | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 0 | 84 / 98 |
+| 100 | PI-SAM | 5 | 26% | 74% | 0.92 | 0.92 | 0.69 | 0.83 | 1.00 | 1.00 | 0 | 2 / 3 |
+| 100 | NPI-SAM | 5 | 100% | 0% | 0.92 | 1.00 | 1.00 | 0.83 | 1.00 | 1.00 | 0 | 121 / 168 |
+| 100 | ROSAME | 5 | 100% | 0% | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 0 | 48 / 54 |
+| 100 | ROSAME+MILP | 5 | 100% | 0% | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 0 | 154 / 225 |
+| 500 | PI-SAM | 5 | 10% | 90% | 0.92 | 0.88 | 0.52 | 0.83 | 1.00 | 1.00 | 0 | 12 / 13 |
+| 500 | NPI-SAM | 5 | 100% | 0% | 0.92 | 1.00 | 1.00 | 0.83 | 1.00 | 1.00 | 0 | 419 / 497 |
+| 500 | ROSAME | 5 | 100% | 0% | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 0 | 229 / 244 |
+| 500 | ROSAME+MILP | 5 | 100% | 0% | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 0 | 527 / 656 |
+| 2000 | PI-SAM | 5 | 10% | 90% | 0.92 | 0.88 | 0.52 | 0.83 | 1.00 | 1.00 | 0 | 56 / 59 |
+| 2000 | NPI-SAM | 5 | 100% | 0% | 0.92 | 1.00 | 1.00 | 0.83 | 1.00 | 1.00 | 0 | 1668 / 1771 |
+| 2000 | ROSAME | 5 | 100% | 0% | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 0 | 1062 / 1165 |
+| 2000 | ROSAME+MILP | 5 | 100% | 0% | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 0 | 2248 / 2555 |
+
+#### hanoi
+
+25 of 25 cells.
+
+| Size | Arm | Folds | Solved | False plans | Precision | Recall | App. precision | App. recall | Eff. precision | Eff. recall | Pred. undefined | Learning time (s): mean / max |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 10 | PI-SAM | 5 | 8% | 34% | 0.58 | 0.87 | 0.38 | 1.00 | 0.78 | 1.00 | 0 | 1 / 1 |
+| 10 | NPI-SAM | 5 | 100% | 0% | 0.73 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 0 | 100 / 131 |
+| 10 | ROSAME | 5 | 74% | 26% | 0.83 | 0.99 | 0.93 | 1.00 | 1.00 | 1.00 | 0 | 10 / 12 |
+| 10 | ROSAME+MILP | 5 | 83% | 17% | 0.84 | 0.99 | 0.93 | 1.00 | 1.00 | 1.00 | 0 | 135 / 163 |
+| 50 | PI-SAM | 5 | 2% | 67% | 0.50 | 0.79 | 0.18 | 1.00 | 0.69 | 1.00 | 0 | 3 / 4 |
+| 50 | NPI-SAM | 5 | 100% | 0% | 0.73 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 0 | 260 / 327 |
+| 50 | ROSAME | 5 | 100% | 0% | 0.84 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 0 | 27 / 32 |
+| 50 | ROSAME+MILP | 5 | 100% | 0% | 0.84 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 0 | 148 / 159 |
+| 100 | PI-SAM | 5 | 2% | 69% | 0.49 | 0.78 | 0.13 | 1.00 | 0.69 | 1.00 | 0 | 6 / 8 |
+| 100 | NPI-SAM | 5 | 100% | 0% | 0.73 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 0 | 396 / 520 |
+| 100 | ROSAME | 5 | 100% | 0% | 0.84 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 0 | 54 / 73 |
+| 100 | ROSAME+MILP | 5 | 100% | 0% | 0.84 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 0 | 203 / 259 |
+| 500 | PI-SAM | 5 | 2% | 69% | 0.49 | 0.78 | 0.13 | 1.00 | 0.69 | 1.00 | 0 | 31 / 34 |
+| 500 | NPI-SAM | 5 | 100% | 0% | 0.73 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 0 | 1145 / 1235 |
+| 500 | ROSAME | 5 | 100% | 0% | 0.84 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 0 | 255 / 298 |
+| 500 | ROSAME+MILP | 5 | 100% | 0% | 0.84 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 0 | 638 / 737 |
+| 2000 | PI-SAM | 5 | 2% | 69% | 0.49 | 0.78 | 0.13 | 1.00 | 0.69 | 1.00 | 0 | 114 / 123 |
+| 2000 | NPI-SAM | 5 | 100% | 0% | 0.73 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 0 | 3617 / 3620 |
+| 2000 | ROSAME | 5 | 100% | 0% | 0.84 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 0 | 1010 / 1279 |
+| 2000 | ROSAME+MILP | 5 | 100% | 0% | 0.84 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 0 | 2213 / 2746 |
+
+
+What the tables show:
+
+- **PI-SAM** takes the VLM's trajectory at face value and its models produce
+  false plans in every domain: 72% of blocksworld's test problems at every
+  size, 32% to 90% in gripper, 44% to 61% in depot, 34% to 69% in hanoi
+  (where only 2% to 8% are solved). More trajectories do not help it: its
+  solved share falls or stays flat with the training size.
+- **NPI-SAM** has no false plan in any cell and solves 100% in blocksworld,
+  gripper and hanoi at every size. Depot is its weak domain: 99% at size 10,
+  then 77%, 88%, 95%, 85%; every unsolved problem is reported unsolvable
+  under its model (no false plan, no planner timeout). At size 2,000 it uses its whole 3,600 s
+  budget in depot and hanoi (mean 3,541 s and 3,617 s).
+- **ROSAME** and **ROSAME+MILP** solve 100% in blocksworld and gripper at
+  every size and in hanoi from size 50 (74% and 83% at size 10, the rest
+  false plans). In depot both stay at 41% to 46% at every size, with no
+  false plan; as on the small corpora, depot is where ROSAME fails, and the
+  MILP does not change it here.
+- Depot is the domain with the highest flip rate (3.3%, `clear` 15.5%).
+- In depot the unsolved problems of ROSAME and ROSAME+MILP are also all
+  reported unsolvable (54% to 59%). In hanoi PI-SAM's unsolved problems are
+  false plans (34% to 69%) and planner timeouts (21% to 31%).
+- Syntactic precision is below 1 in cells that solve 100% (NPI-SAM 0.92 to
+  0.94 in blocksworld and gripper and 0.73 in hanoi; ROSAME 0.84 in hanoi).
+  Gripper's NPI-SAM and PI-SAM models have applicability recall 0.83: they
+  refuse some applicable actions on the test states. Why was not looked into.
+
+### Dashboard
+
+`FAMILIES["large"]` in `benchmark/image_dashboard.py` now names the family
+`large-corpora__image`, so the large image section lists this experiment
+(variant "qwen3.8-27b · reasoning on · init+final GT") and no longer the
+`large-corpora__image-mini__N=100` pilot.
+`python -m benchmark.image_dashboard --image-only --embed --regen-plots --refresh-stats`.
+
+## Stage 2: npuzzle, classification audit (2026-12-08)
+
+| Domain | Jobs | Distinct interior images | VLM calls | Per-problem pass: hits / calls | Fingerprints | Cache entries | Claim files left | Client wall time |
+|---|---|---|---|---|---|---|---|---|
+| npuzzle | 25163173 (cancelled at the server switch), 25172136 | 14,198 | 14,198 (3,363 + 10,835) | 32,828 / 0 | 1 | 14,198 | 0 | 6 h 56 min on server 1 (shared until 11:24), 13 h 10 min on server 2 |
+
+- The second array's warm passes read 3,363 stored images and classified
+  10,835; the new server's log counts 10,835 completed requests. 0 failed
+  images, 2,500 usage rows, none damaged.
+- 32 claims left by the cancelled clients were taken over (8 per shard,
+  after the 1,800 s timeout); no image was computed twice.
+- Rate on the second server (`ise-6000p-02`, a 96 GB RTX PRO 6000) alone:
+  10,835 images in 13 h 10 min = 823 images per hour, 2.5 times the 323 per
+  hour `docs/qwen-throughput.md` measured on a 48 GB RTX 6000 Ada with a
+  73-frame batch. Npuzzle took about 20 GPU-hours, not 44.
+
+Rates on interior frames (`image_interior_rates`, job 25202395):
+
+| Domain | Interior frames | Atoms | Mask | Flip | Small corpus flip | Worst predicate (flip; false positives / false negatives) | Small corpus worst |
+|---|---|---|---|---|---|---|---|
+| npuzzle | 32,828 | 5,318,136 | 0.006% (315 atoms) | 0.005% (282 atoms) | 0.15% | `neighbor` 0.007% (22 / 155) | `neighbor` 0.29% (13 / 2) |
+
+`at` 0.004% (6 / 97), `empty` 0.0007% (2 / 0). The flip rate is 28 times
+lower than on the small corpus.
+
+Folds and arms: npuzzle was added to `benchmark/run_config_large_image_qwen.yaml`
+and the manifests (rows 100 to 124; the first 100 rows are unchanged). Freeze
+job 25202398 submitted 2026-12-08 01:00; its 25 arm tasks (8 GB, 12 GB for
+size 2,000) are submitted when it ends.
+
+## Classification summary
+
+| Domain | Distinct interior images = VLM calls used | Cache hits in the per-problem pass | Interior frames | Mask | Flip | Small corpus flip | Worst predicate |
+|---|---|---|---|---|---|---|---|
+| blocksworld | 865 (plus 2,577 discarded calls of the first pass) | 26,425 | 26,425 | 0.014% | 0.48% | 0.13% | `on` 0.78% |
+| depot | 342 | 37,579 | 37,579 | 0 | 3.30% | 2.78% | `clear` 15.46% |
+| gripper | 1,856 | 36,428 (2,483 intact log rows of 2,500) | 36,428 | 0 | 0.024% | 0.00% | `free` 0.077% |
+| hanoi | 81 | 34,920 | 34,920 | 0 | 0.91% | 0.82% | `smaller-disc` 1.79% |
+| npuzzle | 14,198 | 32,828 | 32,828 | 0.006% | 0.005% | 0.15% | `neighbor` 0.007% |
+
+GPU time: server 1 ran 12 h (cache check, the four corpora, blocksworld
+again, 3,363 npuzzle images); server 2 ran 16 h 56 min, of which 13 h 10 min
+classified npuzzle and 3 h 45 min were idle.
+
+## Failures (all, in order)
+
+1. VPN drop 2026-12-05 22:02 to 23:20: gripper's copy cut off, resumed by a
+   retry loop.
+2. My retry loop failed 40 times on npuzzle (missing remote parent folder);
+   restarted.
+3. Cache check, first attempt: both client jobs failed after 9 minutes on a
+   stray `done` line in the problem list (`classify_cached.sbatch`); fixed.
+4. `.masking_info` lines were written in per-process order; now sorted.
+5. Blocksworld was classified under four prompts (block colours in
+   per-process set order): 2,577 calls discarded, corpus re-classified with
+   865; prompt and detector fixed, with tests.
+6. Gripper's usage log lost 17 rows and has 6 garbled lines (four processes
+   appending without a lock); appends are now locked. The inferred files are
+   complete.
+7. A cleanup command (`find -delete` on blocksworld's first inferred files)
+   was refused by the session's permission system; the first classification
+   was renamed aside instead and nothing was deleted. It is still on the
+   cluster (`superseded_unsorted_prompt__...`, 0.2 GB).
+8. While building blocksworld's clean copy I excluded the GT `.trajectory`
+   files by mistake; restored from the set-aside copy and verified (41,425
+   files, bytes equal).
+9. Depot's and hanoi's arm arrays started about 1.5 h late: my laptop
+   launcher loop never fired (shell word-splitting). Launched by hand.
+10. VPN down again in the morning of 2026-12-06 (until 08:29) and from the
+    evening of 2026-12-06 until 2026-12-08 00:48; cluster jobs were not
+    affected, but this session saw nothing in between.
+11. Server 1 hit its 12 h limit at 15:34 on 2026-12-06 as planned; the GPU
+    slot was empty for 17 minutes and the first npuzzle client array hung on
+    the dead endpoint until I cancelled and resubmitted it.
+12. **Server 2 (25163174) was cancelled by root** (`sacct`: "CANCELLED by 0")
+    on 2026-12-07 at 08:46:35 with SIGTERM. No reason is recorded in `sacct`
+    and the log shows an orderly shutdown on the signal, not a preemption and
+    not an out-of-memory kill. It had served its last request at about 05:01,
+    so it had been idle for 3 h 45 min, holding a 96 GB card with a 48 GB
+    host-memory request. I did not release it myself because the laptop was
+    offline (item 10). Nothing was lost: the classification had finished.
+13. Depot's `clear` is read with a 15.5% flip rate, nearly twice the small
+    corpus's, mostly true facts read false. Not fixed; reported.
+14. The cluster's home quota could not be read; disk use is in the step log.
+
+## Still running or open
+
+- Npuzzle: freeze 25202398, then its 25 arm tasks; results, tables and the
+  dashboard entry follow.
+- The serving template still asks for 48 GB of host memory (peak 36.7 GB at
+  model load); IT's rule is 24 GB per GPU. Untested at 24 GB.
+- The set-aside first blocksworld classification on the cluster can be
+  removed (needs an explicit go-ahead; it is a deletion).
+- One seed per cell; no ROSAME-I arm and no CDPS on the large corpora, by the
+  setup.

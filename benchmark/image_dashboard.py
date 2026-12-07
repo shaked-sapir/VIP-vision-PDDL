@@ -28,7 +28,7 @@ from src.utils.gt_setup import GtSetup
 
 GENERATED_DIR = Path("benchmark/evaluation/cfm/generated")
 #: Experiment-name family of each data size's image runs.
-FAMILIES = {"small": "TO=600__image-small10", "large": "large-corpora__image-mini__N=100"}
+FAMILIES = {"small": "TO=600__image-small10", "large": "large-corpora__image"}
 
 #: An experiment-name prefix no simulation run has; an absent prefix matches every run.
 NO_SIMULATION_PREFIX = "__not-in-this-page__"
