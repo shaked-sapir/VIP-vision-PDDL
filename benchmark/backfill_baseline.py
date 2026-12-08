@@ -381,8 +381,9 @@ def _learn_entries(
         work_dir=work_cell,
         timeout_seconds=learn_timeout,
     )
-    learn_time = time.perf_counter() - learn_start
     extra_info = extra_info or {}
+    learn_time = (time.perf_counter() - learn_start
+                  + float(extra_info.get("elapsed_before_resume_seconds", 0.0)))
     extra_rows = extra_info.pop("extra_rows", [])
 
     entries = [{"algorithm": algo_name, "model": model, "learning_time_seconds": learn_time,
@@ -619,6 +620,8 @@ def _runner_kwargs(args: argparse.Namespace) -> dict:
         kwargs["norm_cache_dir"] = args.norm_cache_dir
     if getattr(args, "snapshot_seconds", None) is not None:
         kwargs["snapshot_seconds"] = args.snapshot_seconds
+    if getattr(args, "checkpoint_seconds", None) is not None:
+        kwargs["checkpoint_seconds"] = args.checkpoint_seconds
     if args.budget_mode is not None:
         kwargs["budget_mode"] = args.budget_mode
     elif args.ignore_budget:
@@ -657,6 +660,9 @@ def main() -> None:
     ap.add_argument("--norm-cache-dir", type=Path, default=None,
                     help="ICAPS-26 pixel arms: cache the corpus image statistic "
                          "under this folder instead of beside the corpus.")
+    ap.add_argument("--checkpoint-seconds", type=float, default=None,
+                    help="ICAPS-26 pixel arms: save the run's state at most this often "
+                         "and resume from a saved state in the output cell.")
     ap.add_argument("--snapshot-seconds", type=float, default=None,
                     help="ICAPS-26 pixel arms: also score the model a run stopped at "
                          "this many seconds would have emitted, as a second row "

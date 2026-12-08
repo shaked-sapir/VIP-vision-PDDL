@@ -127,9 +127,13 @@ class Rosame26BaselineRunner(BaselineRunner):
         gt_setup: GtSetupOption = None,
         norm_cache_dir: Optional[Path] = None,
         snapshot_seconds: Optional[float] = None,
+        checkpoint_seconds: Optional[float] = None,
     ) -> None:
         """
         Args:
+            checkpoint_seconds: Save the run's state at most this often, and
+                resume from a saved state found in the work folder; ``None``
+                does neither. One seed, and not in ``converge`` mode.
             norm_cache_dir: Where the corpus image statistic is cached when the
                 corpus folder is not to be written; ``None`` caches beside it.
             snapshot_seconds: Also emit the model a run stopped at this many
@@ -160,8 +164,9 @@ class Rosame26BaselineRunner(BaselineRunner):
                 the best-loss model rather than the final epoch's.
 
         Raises:
-            ValueError: on an unknown ``budget_mode`` or ``gt_setup``, or on
-                ``snapshot_seconds`` in ``converge`` mode.
+            ValueError: on an unknown ``budget_mode`` or ``gt_setup``, on
+                ``snapshot_seconds`` or ``checkpoint_seconds`` in ``converge``
+                mode, or on ``checkpoint_seconds`` with more than one seed.
         """
         self.gt_setup = runner_gt_setup(gt_setup)
         try:
@@ -181,6 +186,10 @@ class Rosame26BaselineRunner(BaselineRunner):
         if snapshot_seconds is not None and self.budget_mode is BudgetMode.CONVERGE:
             raise ValueError("snapshot_seconds is not defined for budget_mode 'converge'")
         self.snapshot_seconds = snapshot_seconds
+        if checkpoint_seconds is not None and (
+                self.budget_mode is BudgetMode.CONVERGE or n_seeds != 1):
+            raise ValueError("checkpoint_seconds needs one seed and a budget_mode other than 'converge'")
+        self.checkpoint_seconds = checkpoint_seconds
         self._bench_cache: Dict[Path, Tuple[str, Domain]] = {}
 
     # ------------------------------------------------------------- identity
@@ -451,6 +460,30 @@ class Rosame26BaselineRunner(BaselineRunner):
 
         return check
 
+    def _checkpoint_hooks(self, seed_dir: Path, clock: Dict[str, float], elapsed,
+                          snapshot: Optional[TimeLimitSnapshot]) -> Dict:
+        """The trainer's checkpoint arguments; empty when checkpointing is off.
+
+        A resumed run's clock is moved back by the time the saved run had used,
+        and its time-limit snapshot, if already taken, is not taken again.
+        """
+        if self.checkpoint_seconds is None:
+            return {}
+
+        def extra() -> Dict:
+            return {"elapsed_seconds": elapsed(),
+                    "snapshot": None if snapshot is None else snapshot.state()}
+
+        def on_restored(state: Dict) -> None:
+            clock["start"] = time.perf_counter() - state["elapsed_seconds"]
+            clock["before_resume"] = state["elapsed_seconds"]
+            if snapshot is not None and state.get("snapshot"):
+                snapshot.restore(state["snapshot"])
+
+        return {"checkpoint_path": seed_dir / "checkpoint.pt",
+                "checkpoint_seconds": self.checkpoint_seconds,
+                "checkpoint_extra": extra, "on_restored": on_restored}
+
     def _snapshot_check(self, snapshot: TimeLimitSnapshot, trainer_ref: Dict,
                         bench: str, partial_domain: Domain):
         """The per-epoch hook that captures the time-limited model; never stops the run."""
@@ -566,13 +599,16 @@ class Rosame26BaselineRunner(BaselineRunner):
             print(f"  [ROSAME-I 26] skipping: no epoch fits {timeout_seconds:.0f} s")
             return None, {"budget": budget}
 
-        start = time.perf_counter()
+        clock = {"start": time.perf_counter(), "before_resume": 0.0}
+
+        def elapsed() -> float:
+            return time.perf_counter() - clock["start"]
 
         def timeout_check() -> bool:
-            return (time.perf_counter() - start) > timeout_seconds
+            return elapsed() > timeout_seconds
 
         def seconds_left() -> float:
-            return max(0.0, timeout_seconds - (time.perf_counter() - start))
+            return max(0.0, timeout_seconds - elapsed())
 
         fold = build_fold_batch(
             resolved,
@@ -639,7 +675,7 @@ class Rosame26BaselineRunner(BaselineRunner):
                 seed_snapshots[seed] = TimeLimitSnapshot(
                     SnapshotWriter(run_dir / f"seed_{seed}" / "time_snapshots"),
                     self.snapshot_seconds,
-                    elapsed=lambda: time.perf_counter() - start,
+                    elapsed=elapsed,
                 )
                 epoch_hook = self._snapshot_check(
                     seed_snapshots[seed], trainer_ref, bench, partial_domain
@@ -651,6 +687,8 @@ class Rosame26BaselineRunner(BaselineRunner):
                 stop_check=epoch_hook,
                 timeout_check=timeout_check,
                 seconds_left=seconds_left,
+                **self._checkpoint_hooks(run_dir / f"seed_{seed}", clock, elapsed,
+                                         seed_snapshots.get(seed)),
             )
             trainer_ref["trainer"] = trainer
             trainer.on_built = lambda built: setattr(
@@ -685,7 +723,10 @@ class Rosame26BaselineRunner(BaselineRunner):
             rounds = getattr(trainer.mip_repairer, "rounds", None)
             if rounds:
                 seed_rounds[seed] = rounds
+            if trainer.checkpoint_path is not None:
+                trainer.checkpoint_path.unlink(missing_ok=True)
             seed_stops[seed] = {
+                "resumed_from_epoch": trainer.resumed_from_epoch,
                 "stop_reason": trainer.stop_reason,
                 "stopped_early": trainer.stopped_early,
                 "ran_epochs": len(history),
@@ -695,7 +736,9 @@ class Rosame26BaselineRunner(BaselineRunner):
             }
 
         report.update(self.run_params())
-        report["training_seconds"] = time.perf_counter() - start
+        report["training_seconds"] = elapsed()
+        if clock["before_resume"]:
+            report["elapsed_before_resume_seconds"] = clock["before_resume"]
         report["device"] = default_parameters(
             domain=bench,
             domain_assets_root=fold.grounding.assets_root,

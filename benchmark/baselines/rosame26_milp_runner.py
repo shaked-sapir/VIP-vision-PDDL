@@ -67,6 +67,7 @@ class Rosame26MilpRunner(Rosame26BaselineRunner):
         gt_setup: GtSetupOption = None,
         norm_cache_dir: Optional[Path] = None,
         snapshot_seconds: Optional[float] = None,
+        checkpoint_seconds: Optional[float] = None,
     ) -> None:
         """
         Args:
@@ -74,6 +75,7 @@ class Rosame26MilpRunner(Rosame26BaselineRunner):
                 (or none) is supported, as for the DL-only arm.
             norm_cache_dir: As for the DL-only arm.
             snapshot_seconds: As for the DL-only arm.
+            checkpoint_seconds: As for the DL-only arm.
             pre_mip_epochs: Epochs of DL-only warm-up before the first solve.
             mip_traces: Traces per solve; the FIFO selector takes the first this
                 many offered in an epoch.
@@ -91,6 +93,7 @@ class Rosame26MilpRunner(Rosame26BaselineRunner):
             gt_setup=gt_setup,
             norm_cache_dir=norm_cache_dir,
             snapshot_seconds=snapshot_seconds,
+            checkpoint_seconds=checkpoint_seconds,
         )
         self.pre_mip_epochs = pre_mip_epochs
         self.mip_traces = mip_traces

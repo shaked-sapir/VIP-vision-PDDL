@@ -35,3 +35,18 @@ def test_the_first_boundary_past_the_limit_is_captured_once(tmp_path: Path) -> N
     assert snapshot.epochs == 2 and snapshot.elapsed_at_capture == 120.0
     assert (tmp_path / "snaps" / snapshot.record.path).read_text() == "model after 2"
     assert (tmp_path / "snaps" / SnapshotWriter.INDEX_NAME).exists()
+
+
+def test_a_restored_capture_is_not_taken_again(tmp_path: Path) -> None:
+    clock = {"t": 150.0}
+    first = _snapshot(tmp_path, clock)
+    first.observe(2, lambda: "model after 2")
+
+    resumed = _snapshot(tmp_path / "resumed", clock)
+    resumed.restore(first.state())
+    clock["t"] = 400.0
+    resumed.observe(5, lambda: "model after 5")
+
+    assert resumed.captured
+    assert resumed.text == "model after 2" and resumed.epochs == 2
+    assert resumed.elapsed_at_capture == 150.0

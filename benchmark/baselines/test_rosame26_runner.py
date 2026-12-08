@@ -138,6 +138,37 @@ class TestEpochBudget:
         assert entry["algorithm_specific"]["reached_limit"] is False
         assert entry["algorithm_specific"]["ran_epochs"] == 4
 
+    def test_checkpointing_is_refused_in_converge_mode_and_with_several_seeds(self) -> None:
+        with pytest.raises(ValueError):
+            Rosame26BaselineRunner(budget_mode="converge", checkpoint_seconds=600)
+        with pytest.raises(ValueError):
+            Rosame26BaselineRunner(budget_mode="fixed", n_seeds=2, checkpoint_seconds=600)
+
+    def test_a_resumed_run_keeps_its_clock_and_its_snapshot(self, tmp_path: Path) -> None:
+        import time
+
+        from benchmark.algorithm_adapters.anytime_snapshots import SnapshotWriter, TimeLimitSnapshot
+
+        runner = Rosame26BaselineRunner(budget_mode="fixed", snapshot_seconds=3600,
+                                        checkpoint_seconds=600)
+        clock = {"start": time.perf_counter(), "before_resume": 0.0}
+        elapsed = lambda: time.perf_counter() - clock["start"]  # noqa: E731
+        snapshot = TimeLimitSnapshot(SnapshotWriter(tmp_path), 3600, elapsed=elapsed)
+        hooks = runner._checkpoint_hooks(tmp_path, clock, elapsed, snapshot)
+        assert hooks["checkpoint_path"] == tmp_path / "checkpoint.pt"
+        assert hooks["checkpoint_seconds"] == 600
+
+        hooks["on_restored"]({"elapsed_seconds": 5000.0, "snapshot": {
+            "text": "(early)", "epochs": 7, "elapsed_at_capture": 3601.0}})
+        assert clock["before_resume"] == 5000.0
+        assert 5000.0 <= elapsed() < 5001.0
+        assert snapshot.captured and snapshot.epochs == 7
+        assert hooks["checkpoint_extra"]()["snapshot"]["text"] == "(early)"
+
+    def test_checkpointing_is_off_by_default(self, tmp_path: Path) -> None:
+        runner = Rosame26BaselineRunner()
+        assert runner._checkpoint_hooks(tmp_path, {}, lambda: 0.0, None) == {}
+
     def test_both_suffixes_compose(self, tmp_path: Path) -> None:
         runner = Rosame26BaselineRunner(epochs=5000, resize=224)
         assert (

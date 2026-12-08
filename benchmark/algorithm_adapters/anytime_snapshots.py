@@ -209,7 +209,18 @@ class TimeLimitSnapshot:
     @property
     def captured(self) -> bool:
         """Whether the limit was passed while the run was still going."""
-        return self.record is not None
+        return self.text is not None
+
+    def state(self) -> dict:
+        """What a resumed run needs to know of a capture already made."""
+        return {"text": self.text, "epochs": self.epochs,
+                "elapsed_at_capture": self.elapsed_at_capture}
+
+    def restore(self, state: dict) -> None:
+        """Take over the capture of a saved run, so it is not made again."""
+        self.text = state["text"]
+        self.epochs = state["epochs"]
+        self.elapsed_at_capture = state["elapsed_at_capture"]
 
     def observe(self, epochs_done: int, render: Callable[[], str],
                 loss: Optional[float] = None) -> None:
