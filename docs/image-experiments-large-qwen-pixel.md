@@ -185,3 +185,61 @@ day after start; all size-50 rows: about three and a half days.
 - Dropping size 100 leaves about 570 card-hours (3.5 days); three folds
   instead of five leaves about 900 (5.5 days); depot at batch 5 on 48 GB cards
   would save about 160 card-hours if those cards were available.
+
+Evaluation time measured (job 25203083, CPU, 4 cores): 11 min 48 s to score
+one gripper row on its fold's 500 test problems.
+
+## Submitted (2026-12-09 00:10)
+
+User approval relayed 2026-12-09. Re-checked first: all five large corpora
+have their 25 frozen cells and 5 test-state files (npuzzle included); the
+queue held only the low-priority original-size small-corpora runs (4 running
+on 96 GB cards, 26 pending); every GPU task asks for at most 24 GB host memory
+and 4 CPUs (packs: the default 6) and ends when its training ends; scoring
+runs in CPU tasks chained to the GPU tasks by `--dependency=aftercorr`, so
+nothing on a card waits for the laptop.
+
+Commit `eeddff192` (scripts) over `4ea802e54` at `bgu:projects/VIP-large-pixel`.
+Out roots `benchmark/running_results_large_pixel26_<domain>_<arm>`. Arguments:
+`--epochs 5000 --budget-mode fixed --learn-timeout 1000000 --snapshot-seconds 3600 --batch-size <b> --norm-cache-dir benchmark/norm_cache --defer-evaluation --row-tag budget=none`.
+One array of 5 single-run tasks per (size, domain, arm)
+(`pixel_cell.sbatch` over `image_large_qwen_pixel_cell_manifest.csv`), npuzzle
+in 4 packs of up to 3 runs per size (`pixel_pack.sbatch` under MPS over
+`image_large_qwen_npuzzle_pixel_pack_manifest.csv`); cards
+`rtx_4090|rtx_6000`, not `cs-4090-09`. Each GPU array has a CPU scoring array
+(`pixel_eval.sbatch`, 4 CPUs, 8 GB). `nice` = 20 x size rank + 0 (depot,
+gripper) / 5 (blocksworld, hanoi) / 10 (npuzzle), so every size-10 run comes
+before any size-50 run.
+
+| Size | Limit, host memory | depot | gripper | blocksworld | hanoi | npuzzle packs |
+|---|---|---|---|---|---|---|
+| 10 | 12 h, 12 GB | 25236395 / 25236397 | 25236399 / 25236401 | 25236403 / 25236405 | 25236407 / 25236409 | 25236411 |
+| 50 | 36 h, 12 GB | 25236413 / 25236415 | 25236417 / 25236419 | 25236421 / 25236423 | 25236425 / 25236427 | 25236429 |
+| 100 | 3.5 d, 24 GB | 25236431 / 25236433 | 25236435 / 25236437 | 25236439 / 25236441 | 25236443 / 25236445 | 25236447 |
+
+Each cell is "ROSAME-I 26 / +MILP"; the scoring array of a GPU array is the
+next job id (25236550 for the last npuzzle array). Npuzzle pack limits: 1 d,
+2.5 d, 5 d; 24 GB.
+
+**The per-user GPU limit is now 4, not 7.** The `gpu-part` QoS read
+`gres/gpu=7` on 2026-12-05 and reads `gres/gpu=4` on 2026-12-09. The four
+original-size small-corpora tasks running at submission held all four slots,
+so no large-corpora task started at once. Those small runs (26 pending, about
+22 card-hours) were moved from `nice` 1000 to 15: after every size-10 run,
+before any size-50 run, so neither side starves the other.
+
+**ETA at 4 slots**, one run per card as submitted (card-hours: size 10 about
+117, size 50 about 471, size 100 about 914):
+
+| Size | Card-hours | Complete by about |
+|---|---|---|
+| 10 | 117 | 2026-12-10 08:00 |
+| 50 | 471 (after 22 for the small-corpora runs) | 2026-12-15 12:00 |
+| 100 | 914 | 2026-12-25 |
+
+With the limit on slots rather than cards, sharing a large card is what
+shortens this: four depot or gripper runs fit one 96 GB card (16 to 18 GB
+each) and two fit a 48 GB card, and depot measured 2.5x the throughput at
+four runs under MPS on the small corpus. Not done: it changes the packing
+level and puts the runs on the scarce large cards, so it is put to the
+coordinator first.
