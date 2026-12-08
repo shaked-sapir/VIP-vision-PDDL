@@ -243,3 +243,72 @@ each) and two fit a 48 GB card, and depot measured 2.5x the throughput at
 four runs under MPS on the small corpus. Not done: it changes the packing
 level and puts the runs on the scarce large cards, so it is put to the
 coordinator first.
+
+## Checkpoint and resume (commit 4bebc1a71, 2026-12-09)
+
+`Rosame26Trainer` saves its state at an epoch boundary, at most every
+`checkpoint_seconds` (`backfill_baseline.py --checkpoint-seconds`, 1,800 s in
+these runs), to `<cell>/baseline_models/<arm>/seed_<seed>/checkpoint.pt`
+(written to a temporary file and renamed), and continues from that file when
+it exists at the start of training. Saved: the network and the schema heads,
+the optimiser, the torch (CPU and CUDA), numpy and python RNG states, the
+batch-order generator of the loader, the loss history and epoch count (the
+MILP schedule and the pseudo-label decay are functions of the epoch), the
+MILP repairer's pseudo-labels and solve record, and the runner's state: the
+time already used and the 3,600 s snapshot if already taken. On resume the
+runner moves its clock back by the time already used, so `training_seconds`,
+the row's `learning_time_seconds` and the snapshot's moment cover the whole
+run; the row records `elapsed_before_resume_seconds` and
+`resumed_from_epoch`. A checkpoint written under other parameters is refused.
+The file is deleted when the run ends. Refused in `converge` mode and with
+more than one seed.
+
+Tests (`src/milp/test_rosame26_training.py`): a run killed after its fourth
+epoch and resumed from the checkpoint of its third ends with the same loss
+history, network weights and schema heads as an uninterrupted run, on a fold
+larger than its batch, without a repairer and with one that carries state;
+the caller's state travels with the checkpoint; a checkpoint of other
+parameters raises; nothing is written before the interval. A restored
+snapshot is not taken again. These run on CPU: on a GPU a resumed run
+continues from identical state, but cuDNN does not promise bit-identical
+arithmetic across processes.
+
+Not tested: the real `Rosame26MipRepairer`'s state round trip (its two new
+methods hand over the label store and the solve record; the trainer test uses
+a stand-in repairer). Two tests of `src/milp/test_rosame26_repairer.py` and
+the 13 of `test_gate3_milp_parity.py` fail on this laptop with "no saved
+trajectory for problem3": they read a local corpus whose prepared files are
+not there; not caused by this change, not fixed.
+
+## Resubmitted with checkpointing (2026-12-09 00:25)
+
+No task of the first submission had started (the four slots were held by the
+small-corpora runs), so all 54 of its pending arrays were cancelled and the
+same plan resubmitted from a second folder, `bgu:projects/VIP-large-pixel-ck`
+(commit `4bebc1a71`, script `submit_large.sh` there), with
+`--checkpoint-seconds 1800` added; the statistic cache is read from the first
+folder. Out roots: `projects/VIP-large-pixel-ck/benchmark/running_results_large_pixel26_<domain>_<arm>`.
+A preempted task is requeued by the scheduler and resumes from its
+checkpoint. A slip on the way: the first resubmission command cancelled the
+arrays and then failed to find its script (written to another login node's
+`/tmp`); the script was recreated in the project folder and run two minutes
+later. The job ids of the table above are void; these replace them:
+
+| Size | depot | gripper | blocksworld | hanoi | npuzzle packs |
+|---|---|---|---|---|---|
+| 10 | 25237071 / 25237073 | 25237075 / 25237078 | 25237080 / 25237082 | 25237106 / 25237108 | 25237110 |
+| 50 | 25237112 / 25237114 | 25237116 / 25237118 | 25237120 / 25237122 | 25237124 / 25237126 | 25237128 |
+| 100 | 25237130 / 25237132 | 25237134 / 25237136 | 25237138 / 25237140 | 25237142 / 25237144 | 25237146 |
+
+Each cell is "ROSAME-I 26 / +MILP" training arrays; scoring arrays: the next
+job id, except gripper size 10 (25237077, 25237079), blocksworld size 10
+(25237081, 25237104). Limits, memory, cards and `nice` as in the first
+submission. ETA unchanged (size 10 about 2026-12-10 08:00, size 50 about
+2026-12-15, size 100 about 2026-12-25 at four slots).
+
+Local repository slip, repaired: a `git stash` / `git stash pop` pair run by
+mistake found nothing to stash and applied an old unrelated stash
+(`stash@{0}`, "WIP: shared-metrics report") onto `.gitignore` and
+`benchmark/evaluation/experiment_report.py` with conflicts. Both files were
+restored from HEAD; the working tree had no tracked change before or after,
+and the stash entry is still there.
