@@ -6,6 +6,10 @@
         --mib-per-slot depot=280 gripper=350 ... --max-procs depot=4 ... \\
         --small-budget 22000 --large-budget 44000
 
+With ``--uniform-pack N --estimated-mib M`` no memory is estimated: the runs of
+one training size are packed N at a time (the measured peak M is recorded), and
+``--frozen-root`` / ``--mib-per-slot`` / ``--max-procs`` are not read.
+
 One run is one (domain, arm, cell). Its memory is estimated as
 ``mib_per_slot * n_trajectories * longest trajectory (frames)``, the padded
 batch the network holds. Runs of one domain are packed first-fit, largest
@@ -24,7 +28,7 @@ import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, List, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 import yaml
 
@@ -91,6 +95,23 @@ def pack_runs(runs: Sequence[Run], budget: int, max_procs: int) -> Tuple[List[Li
     return packs, oversized
 
 
+def uniform_packs(domain: dict, experiment: str, shared: dict, folds: Sequence[int],
+                  arms: Sequence[str], resize: str, pack_size: int,
+                  estimated_mib: int, sizes: Optional[Sequence[int]]) -> List[List[Run]]:
+    """Packs of ``pack_size`` runs, each pack within one training size, sizes ascending."""
+    packs: List[List[Run]] = []
+    for size in shared["num_trajectories"]:
+        if sizes is not None and size not in sizes:
+            continue
+        runs = [
+            Run(domain["domain_key"], domain["data_dir"], experiment,
+                f"fold{fold}_numtrajs{size}_gtrate{gt_rate}", arm, resize, estimated_mib)
+            for fold in folds for gt_rate in shared["gt_rates"] for arm in arms
+        ]
+        packs.extend(list(runs[i:i + pack_size]) for i in range(0, len(runs), pack_size))
+    return packs
+
+
 def _pairs(items: Sequence[str]) -> Dict[str, str]:
     return dict(item.split("=", 1) for item in items)
 
@@ -100,14 +121,17 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--name", required=True)
     parser.add_argument("--config", required=True, type=Path)
-    parser.add_argument("--frozen-root", required=True, type=Path)
+    parser.add_argument("--frozen-root", type=Path, default=None)
+    parser.add_argument("--uniform-pack", type=int, default=None, metavar="N")
+    parser.add_argument("--estimated-mib", type=int, default=0)
+    parser.add_argument("--sizes", nargs="*", type=int, default=None)
     parser.add_argument("--arms", nargs="+", required=True)
     parser.add_argument("--folds", nargs="+", type=int, required=True)
     parser.add_argument("--resize", nargs="*", default=[], metavar="DOMAIN=VALUE")
-    parser.add_argument("--mib-per-slot", nargs="+", required=True, metavar="DOMAIN=MIB")
-    parser.add_argument("--max-procs", nargs="+", required=True, metavar="DOMAIN=N")
-    parser.add_argument("--small-budget", type=int, required=True)
-    parser.add_argument("--large-budget", type=int, required=True)
+    parser.add_argument("--mib-per-slot", nargs="*", default=[], metavar="DOMAIN=MIB")
+    parser.add_argument("--max-procs", nargs="*", default=[], metavar="DOMAIN=N")
+    parser.add_argument("--small-budget", type=int, default=0)
+    parser.add_argument("--large-budget", type=int, default=0)
     parser.add_argument("--domains", nargs="*", default=None)
     args = parser.parse_args()
 
@@ -122,6 +146,13 @@ def main() -> None:
     for domain in config["domains"]:
         key = domain["domain_key"]
         if args.domains and key not in args.domains:
+            continue
+        if args.uniform_pack:
+            packs = uniform_packs(domain, config["run_name"], shared, args.folds, args.arms,
+                                  resize.get(key, "native"), args.uniform_pack,
+                                  args.estimated_mib, args.sizes)
+            small.extend(packs)
+            print(f"  {key}: {sum(map(len, packs))} runs -> {len(packs)} packs of up to {args.uniform_pack}")
             continue
         runs = domain_runs(domain, config["run_name"], args.frozen_root, cells, args.arms,
                            resize.get(key, "native"), float(per_slot[key]))
