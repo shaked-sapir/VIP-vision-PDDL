@@ -192,3 +192,44 @@ VIP_VLM_ENDPOINT_FILE=<logs/vlm_endpoint-<id>.txt> VIP_CORPUS='small10__vlm=qwen
 Then the setup pass, the symbolic arrays and the 26 pixel arrays as above,
 with `benchmark/run_config_small_image_qwen.yaml` and the two manifests; the
 pixel arms at `--resize native` in every domain.
+
+# Large corpora, Qwen, init+final
+
+The 2,500-problem corpora `benchmark/data/<domain>/large2500__vlm=qwen3.8-27b__reason=on__fs=shared__setup=init_final`,
+run config `benchmark/run_config_large_image_qwen.yaml`, cell manifest
+`image_large_qwen_symbolic_cell_manifest.csv` (25 rows per domain: blocksworld
+0-24, depot 25-49, gripper 50-74, hanoi 75-99, npuzzle 100-124). Step log and
+results: `docs/image-experiments-large-qwen.md`.
+
+Classification, from the checkout root on the cluster, against one serving job:
+
+```bash
+VIP_VLM_MODEL=Qwen/Qwen3.8-27B-FP8 VIP_VLM_NAME=qwen3.8-27b-think VIP_VLM_PORT=8003 VIP_VLM_EXTRA="--reasoning-parser qwen3" sbatch --time 2-00:00:00 --constraint "rtx_6000|rtx_pro_6000|l40s" scripts/cluster_image/serve_vlm.sbatch
+```
+
+```bash
+VIP_VLM_ENDPOINT_FILE=logs/vlm_endpoint-<server job>.txt VIP_DOMAIN=<domain> VIP_CORPUS='large2500__vlm=qwen3.8-27b__reason=on__fs=shared__setup=init_final' VIP_WARM_WORKERS=8 sbatch --array=0-3 scripts/cluster_image/classify_cached.sbatch
+```
+
+An array task warms the classification cache with its share of the corpus's
+distinct interior images, then writes its share of the problems' inferred
+files from the cache. Keep the images in flight over all arrays near the
+server's 32 sequences. Resubmitting the same command continues a stopped run.
+`python -m benchmark.classification_cache_check --corpus <corpus>` audits the
+result (one fingerprint, entries = distinct images, no claim files).
+
+Folds and arms, one domain at a time (`<first row>` as listed above):
+
+```bash
+sbatch scripts/cluster_image/freeze_folds.sbatch benchmark/run_config_large_image_qwen.yaml <domain>
+```
+
+```bash
+scripts/cluster_image/copy_frozen_test_states.sh <domain> 'large-corpora__image__vlm=qwen3.8-27b__reason=on__fs=shared__setup=init_final'
+```
+
+```bash
+sbatch --array=<first row>-<first row + 24> scripts/cluster_image/symbolic_cell.sbatch scripts/cluster_image/image_large_qwen_symbolic_cell_manifest.csv
+```
+
+Size-2,000 rows (every fifth) peaked at 5 GB; the template's 8 GB covers them.

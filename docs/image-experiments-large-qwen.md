@@ -599,9 +599,57 @@ Rates on interior frames (`image_interior_rates`, job 25202395):
 lower than on the small corpus.
 
 Folds and arms: npuzzle was added to `benchmark/run_config_large_image_qwen.yaml`
-and the manifests (rows 100 to 124; the first 100 rows are unchanged). Freeze
-job 25202398 submitted 2026-12-08 01:00; its 25 arm tasks (8 GB, 12 GB for
-size 2,000) are submitted when it ends.
+and the manifests (rows 100 to 124; the first 100 rows are unchanged); see
+"Stage 2: npuzzle arms and results" below.
+
+## Stage 2: npuzzle arms and results (2026-12-08)
+
+Freeze 25202398: 1 h 22 min, `init_final`, `min_distinct`, 25 cells, test
+states per fold 3,813 to 4,077 (500 of 500 test problems with states). Arm
+arrays 25203346 / 25203347 submitted 02:13, first task started 03:36, last
+ended 07:01; 25 of 25 tasks COMPLETED, task wall time 1 h 10 min to 3 h 24
+min, highest memory peak 5.0 GB (request 8 GB, 12 GB at size 2,000). 100
+rows, every row with its predictive metrics. The code on the cluster is
+commit `0d81bf0c3` plus the config and manifests of commit `ed19d583a`, which
+adds npuzzle; no code file changed between the two.
+
+#### npuzzle
+
+25 of 25 cells.
+
+| Size | Arm | Folds | Solved | False plans | Precision | Recall | App. precision | App. recall | Eff. precision | Eff. recall | Pred. undefined | Learning time (s): mean / max |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 10 | PI-SAM | 5 | 100% | 0% | 0.78 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 0 | 1 / 1 |
+| 10 | NPI-SAM | 5 | 100% | 0% | 0.78 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 0 | 73 / 175 |
+| 10 | ROSAME | 5 | 100% | 0% | 0.88 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 0 | 8 / 8 |
+| 10 | ROSAME+MILP | 5 | 100% | 0% | 0.88 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 0 | 213 / 231 |
+| 50 | PI-SAM | 5 | 82% | 18% | 0.77 | 0.97 | 0.82 | 1.00 | 1.00 | 1.00 | 0 | 5 / 6 |
+| 50 | NPI-SAM | 5 | 100% | 0% | 0.78 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 0 | 388 / 410 |
+| 50 | ROSAME | 5 | 100% | 0% | 0.88 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 0 | 23 / 25 |
+| 50 | ROSAME+MILP | 5 | 100% | 0% | 0.88 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 0 | 235 / 248 |
+| 100 | PI-SAM | 5 | 82% | 18% | 0.77 | 0.97 | 0.82 | 1.00 | 1.00 | 1.00 | 0 | 10 / 10 |
+| 100 | NPI-SAM | 5 | 100% | 0% | 0.78 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 0 | 534 / 550 |
+| 100 | ROSAME | 5 | 100% | 0% | 0.88 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 0 | 47 / 48 |
+| 100 | ROSAME+MILP | 5 | 100% | 0% | 0.88 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 0 | 280 / 291 |
+| 500 | PI-SAM | 5 | 34% | 66% | 0.69 | 0.83 | 0.31 | 1.00 | 1.00 | 1.00 | 0 | 51 / 54 |
+| 500 | NPI-SAM | 5 | 100% | 0% | 0.78 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 0 | 1375 / 1498 |
+| 500 | ROSAME | 5 | 100% | 0% | 0.88 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 0 | 242 / 249 |
+| 500 | ROSAME+MILP | 5 | 100% | 0% | 0.88 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 0 | 701 / 808 |
+| 2000 | PI-SAM | 5 | 1% | 99% | 0.62 | 0.71 | 0.04 | 1.00 | 1.00 | 1.00 | 0 | 206 / 212 |
+| 2000 | NPI-SAM | 5 | 100% | 0% | 0.78 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 0 | 3610 / 3617 |
+| 2000 | ROSAME | 5 | 100% | 0% | 0.88 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 0 | 1026 / 1095 |
+| 2000 | ROSAME+MILP | 5 | 100% | 0% | 0.88 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 0 | 2277 / 2439 |
+
+- With a flip rate of 0.005%, PI-SAM still degrades as trajectories are
+  added: 100% solved at size 10, 82% at 50 and 100, 34% at 500, 1% at 2,000,
+  the rest false plans; its applicability precision falls to 0.04. A handful
+  of wrong atoms in 2,000 trajectories is enough.
+- NPI-SAM, ROSAME and ROSAME+MILP solve 100% at every size with no false
+  plan and every predictive metric at 1.00. NPI-SAM uses its whole budget at
+  size 2,000 (3,610 s).
+
+The dashboard was rebuilt with npuzzle (five domains in the large image
+variant).
 
 ## Classification summary
 
@@ -660,8 +708,7 @@ classified npuzzle and 3 h 45 min were idle.
 
 ## Still running or open
 
-- Npuzzle: freeze 25202398, then its 25 arm tasks; results, tables and the
-  dashboard entry follow.
+- Nothing is running. No job of this run is left in the queue.
 - The serving template still asks for 48 GB of host memory (peak 36.7 GB at
   model load); IT's rule is 24 GB per GPU. Untested at 24 GB.
 - The set-aside first blocksworld classification on the cluster can be
