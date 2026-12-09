@@ -312,3 +312,48 @@ mistake found nothing to stash and applied an old unrelated stash
 `benchmark/evaluation/experiment_report.py` with conflicts. Both files were
 restored from HEAD; the working tree had no tracked change before or after,
 and the stash entry is still there.
+
+## State on 2026-12-09 17:35 and first rows
+
+Finished and scored: depot size 10, both arms, 5 of 5 folds (training arrays
+25237071 and 25237073, scoring 25237072 and 25237074); gripper size 10
+without MILP, 3 of 5 folds (25237075, scoring 25237077). Every finished
+training and scoring task ended COMPLETED with exit code 0; no log holds a
+traceback or an out-of-memory error; no checkpoint file is left behind. No
+GPU task of ours has run since about 17:15: every pending training array
+waits with reason Priority and the scheduler gives one start estimate for all
+of them, 2026-12-10 19:00. Many GPU nodes are flagged for maintenance
+(`mixed-`), three RTX 4090 nodes are drained or draining and two nodes are
+down. Nothing was cancelled or resubmitted.
+
+Pull and merge, repeatable (a later run adds the rows that exist by then):
+
+```bash
+scripts/cluster_image/pull_large_pixel.sh
+python -m benchmark.merge_result_roots --config benchmark/image_result_sources_large_qwen_pixel.yaml
+```
+
+The pull copies rows, models and hardware records into
+`benchmark/running_results_large_pixel26_<domain>_<arm>/`; the merge puts the
+two rows of every finished run into
+`benchmark/running_results/<domain>/large-corpora__image__vlm=qwen3.8-27b__reason=on__fs=shared__setup=init_final/`
+beside the VLM arms. The rows were scored on the cluster on the frozen
+`min_distinct` test states.
+
+First rows, size 10 (10 training trajectories, 500 test problems per fold),
+means over the cells that exist; the VLM arms of the same cells beside them:
+
+| Domain | Row | Cells | Solved | False plans | Precision / recall | Epochs | Hours of training |
+|---|---|---|---|---|---|---|---|
+| depot | ROSAME-I 26, batch 2, 5,000 epochs | 5 of 5 | 87% | 3% | 0.91 / 0.91 | 5000 | 3.1 to 3.3 |
+| depot | ROSAME-I 26, batch 2, at 3,600 s | 5 of 5 | 43% | 3% | 0.84 / 0.72 | 1542 to 1602 | 1.0 |
+| depot | ROSAME-I 26+MILP, batch 2, 5,000 epochs | 5 of 5 | 86% | 8% | 0.92 / 0.92 | 5000 | 4.8 to 5.0 |
+| depot | ROSAME-I 26+MILP, batch 2, at 3,600 s | 5 of 5 | 86% | 8% | 0.92 / 0.92 | 1020 to 1065 | 1.0 |
+| depot | PI-SAM / NPI-SAM / ROSAME / ROSAME+MILP | 5 | 56% / 99% / 46% / 44% | | | | |
+| gripper | ROSAME-I 26, batch 2, 5,000 epochs | 3 of 5 | 39% | 13% | 1.00 / 0.78 | 5000 | 2.5 |
+| gripper | ROSAME-I 26, batch 2, at 3,600 s | 3 of 5 | 0% | 6% | 1.00 / 0.58 | 1903 to 2032 | 1.0 |
+| gripper | PI-SAM / NPI-SAM / ROSAME / ROSAME+MILP | 5 | 68% / 100% / 100% / 100% | | | | |
+
+Gripper's pixel rows are partial (3 of 5 folds) and gripper with MILP has no
+row yet; the other three domains have none. The measured hours match the plan
+(depot 3.5 and 4.8 planned, gripper 2.6).

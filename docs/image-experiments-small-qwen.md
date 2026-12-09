@@ -1067,3 +1067,99 @@ sample as before. A task ends when its run ends.
 
 Expected cost from the 600 s rows' epoch rates at original size: about 53
 GPU-hours. Not yet in the report tables.
+
+### Depot and gripper at original size, 5,000 epochs: result (2026-12-09)
+
+Arrays 25202549 to 25202552 ran between 2026-12-08 01:20 and 2026-12-09
+(96 GB cards, one run per card). All 120 tasks ended COMPLETED with exit code
+0; 13 were preempted on the way (7 gripper, 6 gripper+MILP) and requeued, and
+a requeued task starts its run again from scratch. All 120 rows have 5,000
+epochs and `stop_reason: epochs_exhausted`; no log holds a traceback or an
+out-of-memory error. Rows merged beside the others
+(`benchmark/image_result_sources_small10_qwen_ep5000.yaml`, labels
+`ROSAME-I_26__res=native__ep=5000__mode=fixed__budget=none` and the same for
+`ROSAME-I_MILP_26`) and the whole experiment re-scored under `min_distinct`
+(depot and gripper now hold 360 rows each, all scored).
+
+The four versions of each arm (600 s and 5,000 epochs, at 70% and at original
+size), mean over 30 cells each:
+
+| Domain | Arm | Version | Cells | Solved | False plans | Precision / recall | Applicability P / R | Effects P / R | Epochs min / median / max |
+|---|---|---|---|---|---|---|---|---|---|
+| depot | ROSAME-I 26, resized to 420 | 600 s | 30 | 0% | 0% | 0.56 / 0.62 | 0.97 / 0.98 | 0.37 / 0.70 | 1191 / 1562 / 2338 |
+| depot | ROSAME-I 26, resized to 420 | 5,000 epochs | 30 | 0% | 0% | 0.57 / 0.63 | 1.00 / 1.00 | 0.35 / 0.72 | 5000 / 5000 / 5000 |
+| depot | ROSAME-I 26, original size | 600 s | 30 | 0% | 0% | 0.56 / 0.60 | 0.95 / 0.94 | 0.38 / 0.67 | 886 / 1307 / 2393 |
+| depot | ROSAME-I 26, original size | 5,000 epochs | 30 | 0% | 0% | 0.57 / 0.63 | 0.99 / 0.99 | 0.36 / 0.72 | 5000 / 5000 / 5000 |
+| depot | ROSAME-I 26+MILP, resized to 420 | 600 s | 30 | 0% | 80% | 0.74 / 0.58 | 0.83 / 1.00 | 0.99 / 0.43 | 634 / 728 / 888 |
+| depot | ROSAME-I 26+MILP, resized to 420 | 5,000 epochs | 30 | 0% | 97% | 0.75 / 0.64 | 0.92 / 1.00 | 0.98 / 0.56 | 5000 / 5000 / 5000 |
+| depot | ROSAME-I 26+MILP, original size | 600 s | 30 | 0% | 73% | 0.73 / 0.58 | 0.84 / 1.00 | 0.99 / 0.43 | 538 / 678 / 950 |
+| depot | ROSAME-I 26+MILP, original size | 5,000 epochs | 30 | 0% | 100% | 0.75 / 0.63 | 0.90 / 0.99 | 0.98 / 0.55 | 5000 / 5000 / 5000 |
+| gripper | ROSAME-I 26, resized to 420 | 600 s | 30 | 0% | 0% | 0.78 / 0.54 | 0.55 / 0.89 | 1.00 / 0.38 | 928 / 1588 / 2887 |
+| gripper | ROSAME-I 26, resized to 420 | 5,000 epochs | 30 | 0% | 0% | 0.78 / 0.58 | 0.69 / 0.97 | 1.00 / 0.45 | 5000 / 5000 / 5000 |
+| gripper | ROSAME-I 26, original size | 600 s | 30 | 0% | 0% | 0.78 / 0.52 | 0.50 / 0.86 | 1.00 / 0.34 | 830 / 1366 / 2535 |
+| gripper | ROSAME-I 26, original size | 5,000 epochs | 30 | 0% | 3% | 0.78 / 0.53 | 0.59 / 0.92 | 1.00 / 0.38 | 5000 / 5000 / 5000 |
+| gripper | ROSAME-I 26+MILP, resized to 420 | 600 s | 30 | 0% | 100% | 1.00 / 0.70 | 0.59 / 1.00 | 1.00 / 0.83 | 622 / 846 / 1191 |
+| gripper | ROSAME-I 26+MILP, resized to 420 | 5,000 epochs | 30 | 0% | 100% | 1.00 / 0.70 | 0.59 / 1.00 | 1.00 / 0.83 | 5000 / 5000 / 5000 |
+| gripper | ROSAME-I 26+MILP, original size | 600 s | 30 | 0% | 100% | 1.00 / 0.68 | 0.57 / 1.00 | 1.00 / 0.79 | 583 / 812 / 1192 |
+| gripper | ROSAME-I 26+MILP, original size | 5,000 epochs | 30 | 0% | 100% | 1.00 / 0.70 | 0.59 / 1.00 | 1.00 / 0.83 | 5000 / 5000 / 5000 |
+
+No version of either arm solves a test problem in depot or gripper: not at
+70% nor at original size, not in 600 s nor in 5,000 epochs. Precision and
+recall are the same to two decimals across sizes at 5,000 epochs in depot,
+and within 0.05 in gripper.
+
+Time of one 5,000-epoch run, unshared fold-0 runs (the original-size runs
+were all unshared; fold 0 is shown for both sizes):
+
+| Domain | Arm | Card | Unshared runs | Minutes per run: min / median / max | Peak GPU memory (GB) | MILP solves per run: min / median / max | Solve seconds per run: min / median / max |
+|---|---|---|---|---|---|---|---|
+| depot | ROSAME-I 26, resized to 420 | RTX 6000 Ada Generation | 6 | 24 / 31 / 43 | 6.8 to 19.5 | none | none |
+| depot | ROSAME-I 26, original size | RTX PRO 6000 Blackwell Max-Q Workstation Edition | 6 | 23 / 34 / 47 | 11.9 to 35.7 | none | none |
+| depot | ROSAME-I 26+MILP, resized to 420 | RTX 6000 Ada Generation | 6 | 60 / 78 / 112 | 6.8 to 19.5 | 4950 / 4950 / 4950 | 1496 / 1702 / 2708 |
+| depot | ROSAME-I 26+MILP, original size | RTX PRO 6000 Blackwell Max-Q Workstation Edition | 6 | 54 / 75 / 95 | 11.9 to 35.7 | 4950 / 4950 / 4950 | 1337 / 1523 / 1606 |
+| gripper | ROSAME-I 26, resized to 420 | RTX 6000 Ada Generation | 6 | 17 / 27 / 40 | 9.8 to 22.9 | none | none |
+| gripper | ROSAME-I 26, original size | RTX PRO 6000 Blackwell Max-Q Workstation Edition | 6 | 24 / 36 / 51 | 16.6 to 41.9 | none | none |
+| gripper | ROSAME-I 26+MILP, resized to 420 | RTX 6000 Ada Generation | 6 | 42 / 58 / 84 | 9.8 to 22.9 | 4950 / 4950 / 4950 | 928 / 991 / 1808 |
+| gripper | ROSAME-I 26+MILP, original size | RTX PRO 6000 Blackwell Max-Q Workstation Edition | 6 | 47 / 59 / 79 | 16.6 to 41.9 | 4950 / 4950 / 4950 | 815 / 928 / 1001 |
+
+By number of training trajectories:
+
+| Domain | Arm | 3 | 4 | 5 | 6 | 7 | 8 |
+|---|---|---|---|---|---|---|---|
+| depot | ROSAME-I 26, resized to 420 | 25 | 24 | 26 | 39 | 36 | 43 |
+| depot | ROSAME-I 26, original size | 31 | 23 | 27 | 38 | 42 | 47 |
+| depot | ROSAME-I 26+MILP, resized to 420 | 60 | 78 | 65 | 78 | 112 | 87 |
+| depot | ROSAME-I 26+MILP, original size | 54 | 66 | 71 | 84 | 78 | 95 |
+| gripper | ROSAME-I 26, resized to 420 | 17 | 23 | 25 | 30 | 36 | 40 |
+| gripper | ROSAME-I 26, original size | 24 | 31 | 36 | 37 | 46 | 51 |
+| gripper | ROSAME-I 26+MILP, resized to 420 | 42 | 72 | 50 | 54 | 84 | 62 |
+| gripper | ROSAME-I 26+MILP, original size | 47 | 54 | 60 | 58 | 69 | 79 |
+
+Card sharing:
+
+| Domain | Arm | Alone on the card | Shared (processes on the card: runs) | Cards |
+|---|---|---|---|---|
+| depot | ROSAME-I 26, resized to 420 | 6 | 2: 12, 3: 12 | RTX 6000 Ada Generation x30 |
+| depot | ROSAME-I 26, original size | 30 | none | RTX PRO 6000 Blackwell Max-Q Workstation Edition x30 |
+| depot | ROSAME-I 26+MILP, resized to 420 | 6 | 2: 12, 3: 12 | RTX 6000 Ada Generation x30 |
+| depot | ROSAME-I 26+MILP, original size | 30 | none | RTX PRO 6000 Blackwell Max-Q Workstation Edition x30 |
+| gripper | ROSAME-I 26, resized to 420 | 23 | 2: 7 | RTX 6000 Ada Generation x16, GeForce RTX 4090 x14 |
+| gripper | ROSAME-I 26, original size | 30 | none | RTX PRO 6000 Blackwell Max-Q Workstation Edition x30 |
+| gripper | ROSAME-I 26+MILP, resized to 420 | 23 | 2: 7 | RTX 6000 Ada Generation x16, GeForce RTX 4090 x14 |
+| gripper | ROSAME-I 26+MILP, original size | 30 | none | RTX PRO 6000 Blackwell Max-Q Workstation Edition x30 |
+
+### Dashboard, 2026-12-09
+
+Both pages rebuilt after the merges above
+(`python -m benchmark.image_dashboard --image-only --embed --regen-plots` and
+`python -m benchmark.image_dashboard --embed`):
+
+- `/Users/shakedsapir/Documents/BGU/thesis/VIP-vision-PDDL/benchmark/running_results/results_dashboard_image_standalone.html`
+- `/Users/shakedsapir/Documents/BGU/thesis/VIP-vision-PDDL/benchmark/running_results/results_dashboard_standalone.html`
+
+Checked in the pages' embedded data, small data size, Qwen init+final
+variant: 12 series; the four VLM arms and the four original-size pixel series
+(two arms, 600 s and 5,000 epochs) hold 5 folds at each of the 6 training
+sizes in all five domains; the four 70% series (`res 420`) hold the same in
+depot and gripper and nothing elsewhere, as run. Legend names carry the size
+and "no time limit" for the 5,000-epoch rows; a 600 s row has no such tag.

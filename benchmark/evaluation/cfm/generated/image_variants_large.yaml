@@ -12,6 +12,14 @@
       GT)
     ROSAME_24: ROSAME (init+final GT)
     ROSAME_MILP_24: ROSAME+MILP (init+final GT)
+    ROSAME-I_26__res=native__ep=5000__mode=fixed__bs=2__budget=none: ROSAME-I 26 (init+final
+      GT, native res, batch 2, no time limit)
+    ROSAME-I_26__res=native__ep=5000__mode=fixed__bs=2__to=3600: ROSAME-I 26 (init+final
+      GT, native res, batch 2, 3600 s limit)
+    ROSAME-I_MILP_26__res=native__ep=5000__mode=fixed__bs=2__budget=none: ROSAME-I
+      26+MILP (init+final GT, native res, batch 2, no time limit)
+    ROSAME-I_MILP_26__res=native__ep=5000__mode=fixed__bs=2__to=3600: ROSAME-I 26+MILP
+      (init+final GT, native res, batch 2, 3600 s limit)
   include_algorithms:
   - PISAM
   - PISAM_MILP_LOOP__gt=all_gt_states__schema=pre_and_add__m=4

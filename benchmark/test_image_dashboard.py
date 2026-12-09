@@ -106,3 +106,11 @@ def test_a_resized_pixel_row_names_its_size():
 def test_a_pixel_row_run_without_the_clock_says_so():
     assert display_name("ROSAME-I_MILP_26__res=420__ep=5000__mode=fixed__budget=none", GtSetup.INIT_FINAL) \
         == "ROSAME-I 26+MILP (init+final GT, res 420, no time limit)"
+
+
+def test_a_batched_pixel_row_names_its_batch_and_its_limit():
+    assert display_name("ROSAME-I_26__res=native__ep=5000__mode=fixed__bs=2__to=3600", GtSetup.INIT_FINAL) \
+        == "ROSAME-I 26 (init+final GT, native res, batch 2, 3600 s limit)"
+    assert display_name("ROSAME-I_MILP_26__res=native__ep=5000__mode=fixed__bs=8__budget=none",
+                        GtSetup.INIT_FINAL) \
+        == "ROSAME-I 26+MILP (init+final GT, native res, batch 8, no time limit)"
