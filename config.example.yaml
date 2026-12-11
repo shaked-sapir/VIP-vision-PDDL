@@ -171,3 +171,64 @@ rendering:
   # The planning-visualizer checkout that renders depot and gripper frames.
   # Defaults to the sibling ../planning-visualizer when omitted.
   planning_visualizer_dir: "../planning-visualizer"
+
+# Gemma 4 behind vLLM (scripts/cluster_image/serve_gemma4.sbatch), thinking on.
+# Gemma 4 has no effort levels: enable_thinking is the whole switch. The *_v1120
+# blocks ask for the largest image token budget (the server default is 280).
+vllm_gemma4_e4b_think:
+  api: openai
+  api_key: "EMPTY"
+  base_url: "http://localhost:8021/v1"
+  request_extras:
+    extra_body:
+      chat_template_kwargs: {enable_thinking: true}
+  object_detection_model:
+    model_name: "gemma-4-e4b-think"
+    temperature: 0.0
+  fluent_classification_model:
+    model_name: "gemma-4-e4b-think"
+    temperature: 0.0
+
+vllm_gemma4_12b_think:
+  api: openai
+  api_key: "EMPTY"
+  base_url: "http://localhost:8022/v1"
+  request_extras:
+    extra_body:
+      chat_template_kwargs: {enable_thinking: true}
+  object_detection_model:
+    model_name: "gemma-4-12b-think"
+    temperature: 0.0
+  fluent_classification_model:
+    model_name: "gemma-4-12b-think"
+    temperature: 0.0
+
+vllm_gemma4_e4b_think_v1120:
+  api: openai
+  api_key: "EMPTY"
+  base_url: "http://localhost:8021/v1"
+  request_extras:
+    extra_body:
+      chat_template_kwargs: {enable_thinking: true}
+      mm_processor_kwargs: {max_soft_tokens: 1120}
+  object_detection_model:
+    model_name: "gemma-4-e4b-think"
+    temperature: 0.0
+  fluent_classification_model:
+    model_name: "gemma-4-e4b-think"
+    temperature: 0.0
+
+vllm_gemma4_12b_think_v1120:
+  api: openai
+  api_key: "EMPTY"
+  base_url: "http://localhost:8022/v1"
+  request_extras:
+    extra_body:
+      chat_template_kwargs: {enable_thinking: true}
+      mm_processor_kwargs: {max_soft_tokens: 1120}
+  object_detection_model:
+    model_name: "gemma-4-12b-think"
+    temperature: 0.0
+  fluent_classification_model:
+    model_name: "gemma-4-12b-think"
+    temperature: 0.0
