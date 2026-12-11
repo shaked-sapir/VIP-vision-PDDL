@@ -357,3 +357,28 @@ means over the cells that exist; the VLM arms of the same cells beside them:
 Gripper's pixel rows are partial (3 of 5 folds) and gripper with MILP has no
 row yet; the other three domains have none. The measured hours match the plan
 (depot 3.5 and 4.8 planned, gripper 2.6).
+
+## First real interruption of two runs (2026-12-11 11:59)
+
+The coordinator requeued two running tasks with `scontrol requeue`, with the
+user's approval, to free two GPU slots for another session's servers:
+`L50-gripper-dl` 25237116_61 (gripper, fold 0, size 50, ROSAME-I 26; 5 h 58 min
+in, on `ise-4090-08`) and `L50-depot-milp` 25237114_58 (depot, fold 4, size
+50, ROSAME-I 26+MILP; 6 h 43 min in, on `ise-4090-13`). Both went back to
+pending (`QOSMaxGRESPerUser`).
+
+State of their checkpoints, read while they were pending (CPU job
+`inspect_ckpt.py` in the cluster folder):
+
+| Run | Checkpoint saved | Epoch | Time used | 3,600 s snapshot | MILP solves recorded | Last loss |
+|---|---|---|---|---|---|---|
+| gripper fold 0, size 50, ROSAME-I 26 | 11:34 | 2,096 | 19,945 s | taken at epoch 368 (3,601 s) | none (DL arm) | 5.2248 |
+| depot fold 4, size 50, ROSAME-I 26+MILP | 11:49 | 1,811 | 23,564 s | taken at epoch 280 (3,607 s) | 1,761 (= 1,811 - 50 warm-up) | 9.6440 |
+
+A checkpoint file is 1.7 GB. Work lost by the requeue: the 25 and 10 minutes
+since the last save. The trainer prints nothing when it resumes, so the
+resume is verified from the next checkpoint (epoch above the one saved, time
+used continuing from the saved value, MILP solve count continuing, snapshot
+file not rewritten) and from the finished row (`resumed_from_epoch`,
+`elapsed_before_resume_seconds`, 5,000 epochs, the fold's siblings). Outcome:
+to be added below when the two tasks restart.
