@@ -133,7 +133,8 @@ class OpenAIImageLLMBackend(ImageLLMBackend, ABC):
         response = self.client.chat.completions.create(**request)
         self._record_cache_usage(response)
         self._record_call(response, time.perf_counter() - started)
-        return response.choices[0].message.content.strip()
+        # A reasoning parser returns content None when the answer never left the thinking block.
+        return (response.choices[0].message.content or "").strip()
 
     def _record_cache_usage(self, response) -> None:
         """Accumulate cached-vs-total prompt tokens, so a miss is visible.

@@ -19,6 +19,8 @@
 ###   VIP_VLM_EXTRA    extra `vllm serve` arguments
 ###   VIP_VLM_IDLE_MIN minutes without a request before the job ends (default 30)
 ###   VIP_VLM_WAIT_FIRST_MIN minutes the server waits for its first request (default 90)
+###   VIP_VLM_WORK     a script the job runs once the server answers (argument: the port);
+###                    client work started this way needs no CPU-queue slot
 ### A file logs/vlm_hold-<jobid> touched within the idle window counts as activity.
 ### The node and port land in logs/vlm_endpoint-<jobid>.txt; GPU memory, host
 ### memory and request counters once a minute in logs/vlm_usage-<jobid>.txt.
@@ -101,6 +103,9 @@ while kill -0 "${SERVER_PID}" 2>/dev/null; do
       LAST_ACTIVE=${NOW}
       echo "$(hostname):${PORT}" > "logs/vlm_endpoint-${SLURM_JOB_ID}.txt"
       echo "server ready at $(date '+%F %T'), $(( NOW - DOWNLOAD_STARTED )) s after the download began"
+      if [ -n "${VIP_VLM_WORK:-}" ]; then
+        bash "${VIP_VLM_WORK}" "${PORT}" > "logs/vlm_work-${SLURM_JOB_ID}.out" 2>&1 &
+      fi
     fi
     continue
   fi
