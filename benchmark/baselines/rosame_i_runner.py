@@ -31,6 +31,7 @@ from pddl_plus_parser.models import Domain
 
 from benchmark.algorithm_adapters.best_checkpoint import BestModelTracker
 from benchmark.algorithm_adapters.endpoint_anchors import EndpointAnchors
+from benchmark.algorithm_adapters.rosame_i_runner import AuthorResize
 from benchmark.baselines.base_runner import BaselineRunner
 from benchmark.baselines.setup_option import GtSetupOption, runner_gt_setup
 from src.utils.gt_setup import GtSetup
@@ -43,7 +44,7 @@ from benchmark.baselines.image_fold_inputs import (
 )
 
 # An image resize setting: shorter-edge int, explicit (h, w), or None for native.
-ResizeSpec = Union[int, Sequence[int], None]
+ResizeSpec = Union[int, Sequence[int], None, AuthorResize]
 
 # Paper per-domain defaults (epochs, lambda_, gamma), keyed by our bench names.
 _HYPERPARAMS: Dict[str, Dict[str, float]] = {
@@ -106,7 +107,7 @@ _RESIZE_FROM_TABLE = _ResizeFromTable()
 
 
 def _resize_tag(resize: ResizeSpec) -> str:
-    """Canonical form of a resize setting (``64``, ``64x96``, ``native``).
+    """Canonical form of a resize setting (``64``, ``64x96``, ``native``, ``icaps26-64x64``).
 
     Doubles as the equality test between two settings: tags compare equal iff
     the settings name the same torchvision operation, so ``(64, 64)`` and
@@ -115,6 +116,8 @@ def _resize_tag(resize: ResizeSpec) -> str:
     """
     if resize is None:
         return "native"
+    if isinstance(resize, AuthorResize):
+        return resize.tag
     if isinstance(resize, int):
         return str(resize)
     return "x".join(str(int(v)) for v in resize)

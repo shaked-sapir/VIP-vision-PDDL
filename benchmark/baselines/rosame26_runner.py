@@ -34,6 +34,7 @@ from pddl_plus_parser.models import Domain
 
 from benchmark.algorithm_adapters.best_checkpoint import BestModelTracker as _BestModelTracker
 from benchmark.algorithm_adapters.anytime_snapshots import SnapshotWriter, TimeLimitSnapshot
+from benchmark.algorithm_adapters.rosame_i_runner import AuthorResize
 from benchmark.baselines.base_runner import BaselineRunner
 from benchmark.baselines.image_fold_inputs import infer_bench_key, resolve_fold_inputs
 from benchmark.baselines.regime import DegradationRegime
@@ -231,7 +232,7 @@ class Rosame26BaselineRunner(BaselineRunner):
         return f"{self._base_name}{self._suffix(bench)}"
 
     def _suffix(self, bench: str) -> str:
-        """``__res=`` / ``__ep=`` for whatever this domain runs off-default.
+        """``__res=`` / ``__ep=`` for whatever this domain runs off-default; ``__bs=`` also beside a paper's resize.
 
         Keyed on the *effective* value, not on whether an override was passed:
         two budgets averaged under one row name is the failure the 24 arm's
@@ -250,7 +251,7 @@ class Rosame26BaselineRunner(BaselineRunner):
             parts.append(f"__ep={self._resolve_epochs(bench)}")
         if self.budget_mode is not BudgetMode.PREFLIGHT:
             parts.append(f"__mode={self.budget_mode.value}")
-        if self.batch_size != _BATCH_DEFAULT:
+        if self.batch_size != _BATCH_DEFAULT or isinstance(self._resolve_resize(bench), AuthorResize):
             parts.append(f"__bs={self.batch_size}")
         return "".join(parts)
 

@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+from benchmark.algorithm_adapters.rosame_i_runner import AuthorResize
 from benchmark.baselines import BASELINE_REGISTRY, get_baselines
 from benchmark.baselines.base_runner import BaselineRunner
 from src.milp.rosame26_budget import BudgetMode
@@ -88,6 +89,10 @@ class TestResolution:
     def test_a_resize_equal_to_the_default_gets_no_suffix(self, tmp_path: Path) -> None:
         runner = Rosame26BaselineRunner(resize=_RESIZE_DEFAULT)
         assert runner.row_name(_domain_file(tmp_path, "blocks")) == "ROSAME-I_26"
+
+    def test_a_papers_resize_names_itself_and_its_batch(self, tmp_path: Path) -> None:
+        runner = Rosame26BaselineRunner(resize=AuthorResize.ICAPS26, batch_size=128)
+        assert runner.row_name(_domain_file(tmp_path, "blocks")) == "ROSAME-I_26__res=icaps26-64x64__bs=128"
 
 
 class TestEpochBudget:

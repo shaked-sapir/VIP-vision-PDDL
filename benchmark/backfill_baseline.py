@@ -79,6 +79,7 @@ from benchmark.backfill_nogt_s0 import (
     output_cell,
     staged_observations_dir,
 )
+from benchmark.algorithm_adapters.rosame_i_runner import AuthorResize
 from benchmark.baselines import RESIZE_FROM_TABLE, ResizeSpec, resolve_baselines
 from benchmark.baselines.regime import DegradationRegime, gate_baselines, is_simulated_run
 from benchmark.baselines.rosame_milp_runner import FREE_GOAL_MODE, GT_GOAL_MODE
@@ -501,15 +502,17 @@ def _learn_and_score(
 # ── Parallel execution (one process per cell) ──────────────────────────────
 
 def _parse_resize(value: str) -> ResizeSpec:
-    """``--resize`` argument -> ``int`` | ``[h, w]`` | ``None`` (native)."""
+    """``--resize`` argument -> ``int`` | ``[h, w]`` | ``None`` (native) | :class:`AuthorResize`."""
     text = value.strip().lower()
     if text in ("native", "none", "null"):
         return None
+    if text in {form.value for form in AuthorResize}:
+        return AuthorResize(text)
     if "," in text:
         parts = [p.strip() for p in text.split(",")]
         if len(parts) != 2:
             raise argparse.ArgumentTypeError(
-                f"--resize expects N, H,W or 'native'; got {value!r}"
+                f"--resize expects N, H,W, 'native', 'icaps24' or 'icaps26'; got {value!r}"
             )
         try:
             return [int(p) for p in parts]
@@ -521,7 +524,7 @@ def _parse_resize(value: str) -> ResizeSpec:
         return int(text)
     except ValueError:
         raise argparse.ArgumentTypeError(
-            f"--resize expects N, H,W or 'native'; got {value!r}"
+            f"--resize expects N, H,W, 'native', 'icaps24' or 'icaps26'; got {value!r}"
         ) from None
 
 
@@ -796,12 +799,15 @@ def main() -> None:
                          "cuda when available, else cpu. A device that is not "
                          "available on this host fails at start-up.")
     ap.add_argument("--resize", type=_parse_resize, default=RESIZE_FROM_TABLE,
-                    metavar="N|H,W|native",
+                    metavar="N|H,W|native|icaps24|icaps26",
                     help="Override the per-domain image resize for the pixel "
                          "arms (ROSAME-I, ROSAME-I+MILP). 'N' resizes the "
                          "shorter edge to N and preserves aspect (upstream's "
                          "form); 'H,W' forces that size and distorts (note the "
-                         "order is height,width); 'native' skips the resize. "
+                         "order is height,width); 'native' skips the resize; "
+                         "'icaps24' / 'icaps26' prepare frames as that paper's "
+                         "code does (shorter edge 64 / a 64x64 square, resized "
+                         "on the [0,1] tensor). "
                          "Omit to use the per-domain table. Whenever the "
                          "effective value differs from the default, the row "
                          "name carries a suffix (e.g. ROSAME-I_24__res=64x64) so "

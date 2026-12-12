@@ -26,6 +26,7 @@ import torch.nn.functional as F
 import torchvision
 from PIL import Image
 from torchvision import transforms
+from enum import Enum
 
 from benchmark.algorithm_adapters.best_checkpoint import BestModelTracker
 from benchmark.algorithm_adapters.endpoint_anchors import EndpointAnchors, anchors_of
@@ -43,8 +44,35 @@ from src.utils.torch_device import resolve_device
 _DEFAULT_RESIZE: int = 64
 
 
+class AuthorResize(Enum):
+    """Image preparation as one of the ROSAME papers' code performs it."""
+
+    #: ICAPS-24 ``train.py``: ``Resize(64)`` on the float frame tensor; shorter edge 64, aspect kept.
+    ICAPS24 = "icaps24"
+    #: ICAPS-26 ``TraceResize``: ``Resize((64, 64), BILINEAR)`` per frame on the [0, 1] tensor.
+    ICAPS26 = "icaps26"
+
+    @property
+    def tag(self) -> str:
+        """Row-label form: the paper and the size it produces."""
+        return {AuthorResize.ICAPS24: "icaps24-64", AuthorResize.ICAPS26: "icaps26-64x64"}[self]
+
+
+#: Side of the ICAPS papers' resized frames.
+AUTHOR_RESIZE_SIDE: int = 64
+
+
+def _author_resize_steps(form: AuthorResize) -> List[Callable]:
+    """``ToTensor`` then the paper's resize on the tensor, antialiased as torchvision >= 0.17 does."""
+    size = AUTHOR_RESIZE_SIDE if form is AuthorResize.ICAPS24 else (AUTHOR_RESIZE_SIDE, AUTHOR_RESIZE_SIDE)
+    return [
+        transforms.ToTensor(),
+        transforms.Resize(size, interpolation=transforms.InterpolationMode.BILINEAR, antialias=True),
+    ]
+
+
 def build_image_tf(
-    resize: Union[int, Sequence[int], None] = _DEFAULT_RESIZE,
+    resize: Union[int, Sequence[int], None, AuthorResize] = _DEFAULT_RESIZE,
 ) -> transforms.Compose:
     """Build the image transform for a given resize setting.
 
@@ -53,10 +81,14 @@ def build_image_tf(
             ICAPS-24 form, and the default). A 2-sequence ``(h, w)`` ->
             ``Resize((h, w))``, forced, aspect distorted -- note torchvision's
             order is **(height, width)**. ``None`` -> no resize, native size.
+            An :class:`AuthorResize` -> that paper's preparation, resizing the
+            ``[0, 1]`` tensor after ``ToTensor``.
 
     Returns:
         A ``transforms.Compose`` ending in ``ToTensor()`` (float in ``[0, 1]``).
     """
+    if isinstance(resize, AuthorResize):
+        return transforms.Compose(_author_resize_steps(resize))
     steps = []
     if resize is not None:
         if isinstance(resize, int):
