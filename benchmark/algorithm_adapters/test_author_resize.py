@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import List
 
@@ -87,3 +88,7 @@ def test_the_papers_forms_parse_and_label() -> None:
     assert _resize_tag(AuthorResize.ICAPS26) == "icaps26-64x64"
     assert _resize_tag(AuthorResize.ICAPS24) == "icaps24-64"
     assert _resize_tag(None) == "native"
+
+
+def test_a_papers_form_is_recorded_in_json_as_its_name() -> None:
+    assert json.loads(json.dumps({"resize": AuthorResize.ICAPS26})) == {"resize": "icaps26"}

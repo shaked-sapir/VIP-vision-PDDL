@@ -44,7 +44,7 @@ from src.utils.torch_device import resolve_device
 _DEFAULT_RESIZE: int = 64
 
 
-class AuthorResize(Enum):
+class AuthorResize(str, Enum):
     """Image preparation as one of the ROSAME papers' code performs it."""
 
     #: ICAPS-24 ``train.py``: ``Resize(64)`` on the float frame tensor; shorter edge 64, aspect kept.
