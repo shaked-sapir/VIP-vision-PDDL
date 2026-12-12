@@ -382,3 +382,49 @@ used continuing from the saved value, MILP solve count continuing, snapshot
 file not rewritten) and from the finished row (`resumed_from_epoch`,
 `elapsed_before_resume_seconds`, 5,000 epochs, the fold's siblings). Outcome:
 to be added below when the two tasks restart.
+
+## Switch to the ICAPS-26 image size and batch (decided 2026-12-12)
+
+**Decision (user, 2026-12-12).** The large-corpora image arms are rerun on
+images prepared exactly as the ICAPS-26 code prepares them, with the authors'
+batch of 128, at all five training sizes (10, 50, 100, 500, 2,000). The
+original-size runs are not cancelled: the queued size-100 arrays are moved to
+the bottom of the account's queue (`nice=100000`, 2026-12-12 16:20) and run
+whenever a slot is free; the running and remaining size-10 and size-50 runs
+finish as planned.
+
+**What "as ICAPS-26 does" means.** Neither paper states an image size. The
+ICAPS-24 code (`train.py`) resizes the PDDLGym renders with `Resize(64)`
+(shorter edge 64, aspect kept). The ICAPS-26 code loads a prepared
+`traces.npy` that is not public, scales it to [0, 1], and its blocksworld
+augmentation is written for (T, C, 64, 64) tensors; its evaluation resizes
+PDDLGym data with `TraceResize` = `Resize((64, 64), BILINEAR)` per frame. The
+ICAPS-26 paper uses the ICAPS-24 dataset. We therefore apply `TraceResize`'s
+operation to every frame of every domain: `--resize icaps26`
+(`AuthorResize.ICAPS26`, commit `a6c5e76ee`). On the cluster's torchvision
+0.24.1 our frames equal `TraceResize`'s output exactly (maximum difference 0
+on 6 frames of each domain's large corpus). Rows:
+`ROSAME-I_26__res=icaps26-64x64__ep=5000__mode=fixed__bs=128__...`, the same
+for `ROSAME-I_MILP_26`.
+
+**Runs.** 250: 5 domains x 5 sizes x 5 folds x 2 arms, manifest
+`scripts/cluster_image/image_large_qwen_icaps26_pixel_cell_manifest.csv`
+(commit `705549bec`), cluster folder `~/projects/VIP-large-px64` (pinned to
+that commit), out roots `benchmark/running_results_large_px64_<domain>_<arm>`
+(to be used). Steps per epoch at batch 128: 1 for sizes 10 to 100, 4 at 500,
+16 at 2,000.
+
+**Measurement first (submitted 2026-12-12 16:5x).** Normalisation statistics
+at 64x64: CPU jobs `n64-<domain>` 25492598 / 601 / 604 / 607 / 610, cache in
+`../VIP-large-pixel/benchmark/norm_cache`. Then `rate_probe.sbatch` (new):
+each copy trains a fixed number of epochs with a 1-second time-limit
+snapshot, so the snapshot's time is loading plus one epoch and the rest gives
+the training rate; it reports epochs per second per copy and in total, peak
+GPU memory, mean GPU use and peak host memory per copy, with 1, 2 or 4 copies
+on one RTX 4090 under MPS. Per domain: size 2,000 without MILP (60 epochs,
+1 and 2 copies) and size 100 with MILP (150 epochs, 1 and 4 copies). Jobs
+`r64-<domain>-2000dl` / `r64-<domain>-100milp`: blocksworld 25492599 / 600,
+depot 602 / 603, gripper 605 / 606, hanoi 608 / 609, npuzzle 612 / 613. They
+are first in the account's queue after the Gemma 4-E4B server (`scontrol
+top`). The plan (packing, card, time limits, order) and the ETA follow from
+these numbers.

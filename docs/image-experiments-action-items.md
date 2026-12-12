@@ -295,6 +295,12 @@ are unreliable.
 
 ## Log
 
+- **2026-12-12** Large-corpora image arms switched to the ICAPS-26 image
+  preparation (`--resize icaps26`, a bilinear 64x64 square on the [0, 1] tensor,
+  equal to the authors' `TraceResize`) with batch 128, at all five training
+  sizes: 250 runs, measured first (`rate_probe.sbatch`). The original-size
+  size-100 runs stay queued at the lowest priority. Details:
+  `docs/image-experiments-large-qwen-pixel.md`, last section.
 - **2026-11-20** Plan drafted from the meeting's action items.
 - **2026-11-20** Free checks run on existing data: 1.1, 2.1, 2.2, 3.1, 3.2, 4.1-4.5.
   Nothing in the repo or on the cluster was changed. Analysis scripts are in the
