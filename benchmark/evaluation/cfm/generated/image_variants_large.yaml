@@ -1,0 +1,28 @@
+- key: vlm_model=qwen3.8-27b__reasoning=on__example_protocol=shared__gt_setup=init_final
+  label: "qwen3.8-27b \xB7 reasoning on \xB7 init+final GT"
+  experiment_dir:
+    blocksworld: benchmark/running_results/blocksworld/large-corpora__image__vlm=qwen3.8-27b__reason=on__fs=shared__setup=init_final
+    depot: benchmark/running_results/depot/large-corpora__image__vlm=qwen3.8-27b__reason=on__fs=shared__setup=init_final
+    gripper: benchmark/running_results/gripper/large-corpora__image__vlm=qwen3.8-27b__reason=on__fs=shared__setup=init_final
+    hanoi: benchmark/running_results/hanoi/large-corpora__image__vlm=qwen3.8-27b__reason=on__fs=shared__setup=init_final
+    npuzzle: benchmark/running_results/npuzzle/large-corpora__image__vlm=qwen3.8-27b__reason=on__fs=shared__setup=init_final
+  display_names:
+    PISAM: PI-SAM (init+final GT)
+    PISAM_MILP_LOOP__gt=all_gt_states__schema=pre_and_add__m=4: NPI-SAM (init+final
+      GT)
+    ROSAME_24: ROSAME (init+final GT)
+    ROSAME_MILP_24: ROSAME+MILP (init+final GT)
+    ROSAME-I_26__res=native__ep=5000__mode=fixed__bs=2__budget=none: ROSAME-I 26 (init+final
+      GT, native res, batch 2, no time limit)
+    ROSAME-I_26__res=native__ep=5000__mode=fixed__bs=2__to=3600: ROSAME-I 26 (init+final
+      GT, native res, batch 2, 3600 s limit)
+    ROSAME-I_MILP_26__res=native__ep=5000__mode=fixed__bs=2__budget=none: ROSAME-I
+      26+MILP (init+final GT, native res, batch 2, no time limit)
+    ROSAME-I_MILP_26__res=native__ep=5000__mode=fixed__bs=2__to=3600: ROSAME-I 26+MILP
+      (init+final GT, native res, batch 2, 3600 s limit)
+  include_algorithms:
+  - PISAM
+  - PISAM_MILP_LOOP__gt=all_gt_states__schema=pre_and_add__m=4
+  - ROSAME_24
+  - ROSAME_MILP_24
+  exclude_algorithms: []

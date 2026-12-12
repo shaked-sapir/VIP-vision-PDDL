@@ -1,0 +1,34 @@
+- key: vlm_model=qwen3.8-27b__reasoning=on__example_protocol=shared__gt_setup=init_final
+  label: "qwen3.8-27b \xB7 reasoning on \xB7 init+final GT"
+  experiment_dir:
+    blocksworld: benchmark/running_results/blocksworld/TO=600__image-small10__vlm=qwen3.8-27b__reason=on__fs=shared__setup=init_final
+    depot: benchmark/running_results/depot/TO=600__image-small10__vlm=qwen3.8-27b__reason=on__fs=shared__setup=init_final
+    gripper: benchmark/running_results/gripper/TO=600__image-small10__vlm=qwen3.8-27b__reason=on__fs=shared__setup=init_final
+    hanoi: benchmark/running_results/hanoi/TO=600__image-small10__vlm=qwen3.8-27b__reason=on__fs=shared__setup=init_final
+    npuzzle: benchmark/running_results/npuzzle/TO=600__image-small10__vlm=qwen3.8-27b__reason=on__fs=shared__setup=init_final
+  display_names:
+    PISAM: PI-SAM (init+final GT)
+    PISAM_MILP_LOOP__gt=all_gt_states__schema=pre_and_add: NPI-SAM (init+final GT)
+    ROSAME-I_26__res=native__ep=5000__mode=fixed: ROSAME-I 26 (init+final GT, native
+      res)
+    ROSAME-I_26__res=native__ep=5000__mode=fixed__budget=none: ROSAME-I 26 (init+final
+      GT, native res, no time limit)
+    ROSAME-I_MILP_26__res=native__ep=5000__mode=fixed: ROSAME-I 26+MILP (init+final
+      GT, native res)
+    ROSAME-I_MILP_26__res=native__ep=5000__mode=fixed__budget=none: ROSAME-I 26+MILP
+      (init+final GT, native res, no time limit)
+    ROSAME_24: ROSAME (init+final GT)
+    ROSAME_MILP_24: ROSAME+MILP (init+final GT)
+    ROSAME-I_26__res=420__ep=5000__mode=fixed: ROSAME-I 26 (init+final GT, res 420)
+    ROSAME-I_26__res=420__ep=5000__mode=fixed__budget=none: ROSAME-I 26 (init+final
+      GT, res 420, no time limit)
+    ROSAME-I_MILP_26__res=420__ep=5000__mode=fixed: ROSAME-I 26+MILP (init+final GT,
+      res 420)
+    ROSAME-I_MILP_26__res=420__ep=5000__mode=fixed__budget=none: ROSAME-I 26+MILP
+      (init+final GT, res 420, no time limit)
+  include_algorithms:
+  - PISAM
+  - PISAM_MILP_LOOP__gt=all_gt_states__schema=pre_and_add
+  - ROSAME_24
+  - ROSAME_MILP_24
+  exclude_algorithms: []

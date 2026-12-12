@@ -1,0 +1,58 @@
+# ROSAME-I 26 rows of the large image corpora (docs/image-experiments-large-qwen-pixel.md),
+# one mirrored root per domain and arm, pulled by scripts/cluster_image/pull_large_pixel.sh.
+# Rerun after every pull; a row already merged is replaced by itself.
+#   python -m benchmark.merge_result_roots --config benchmark/image_result_sources_large_qwen_pixel.yaml
+
+target: benchmark/running_results
+
+sources:
+  - root: benchmark/running_results_large_pixel26_blocksworld_rosame_i_26
+    experiments: "large-corpora__image__vlm=qwen3.8-27b__reason=on__fs=shared__setup=init_final"
+    labels:
+      - ROSAME-I_26__res=native__ep=5000__mode=fixed__bs=8__budget=none
+      - ROSAME-I_26__res=native__ep=5000__mode=fixed__bs=8__to=3600
+  - root: benchmark/running_results_large_pixel26_blocksworld_rosame_i_milp_26
+    experiments: "large-corpora__image__vlm=qwen3.8-27b__reason=on__fs=shared__setup=init_final"
+    labels:
+      - ROSAME-I_MILP_26__res=native__ep=5000__mode=fixed__bs=8__budget=none
+      - ROSAME-I_MILP_26__res=native__ep=5000__mode=fixed__bs=8__to=3600
+  - root: benchmark/running_results_large_pixel26_depot_rosame_i_26
+    experiments: "large-corpora__image__vlm=qwen3.8-27b__reason=on__fs=shared__setup=init_final"
+    labels:
+      - ROSAME-I_26__res=native__ep=5000__mode=fixed__bs=2__budget=none
+      - ROSAME-I_26__res=native__ep=5000__mode=fixed__bs=2__to=3600
+  - root: benchmark/running_results_large_pixel26_depot_rosame_i_milp_26
+    experiments: "large-corpora__image__vlm=qwen3.8-27b__reason=on__fs=shared__setup=init_final"
+    labels:
+      - ROSAME-I_MILP_26__res=native__ep=5000__mode=fixed__bs=2__budget=none
+      - ROSAME-I_MILP_26__res=native__ep=5000__mode=fixed__bs=2__to=3600
+  - root: benchmark/running_results_large_pixel26_gripper_rosame_i_26
+    experiments: "large-corpora__image__vlm=qwen3.8-27b__reason=on__fs=shared__setup=init_final"
+    labels:
+      - ROSAME-I_26__res=native__ep=5000__mode=fixed__bs=2__budget=none
+      - ROSAME-I_26__res=native__ep=5000__mode=fixed__bs=2__to=3600
+  - root: benchmark/running_results_large_pixel26_gripper_rosame_i_milp_26
+    experiments: "large-corpora__image__vlm=qwen3.8-27b__reason=on__fs=shared__setup=init_final"
+    labels:
+      - ROSAME-I_MILP_26__res=native__ep=5000__mode=fixed__bs=2__budget=none
+      - ROSAME-I_MILP_26__res=native__ep=5000__mode=fixed__bs=2__to=3600
+  - root: benchmark/running_results_large_pixel26_hanoi_rosame_i_26
+    experiments: "large-corpora__image__vlm=qwen3.8-27b__reason=on__fs=shared__setup=init_final"
+    labels:
+      - ROSAME-I_26__res=native__ep=5000__mode=fixed__bs=7__budget=none
+      - ROSAME-I_26__res=native__ep=5000__mode=fixed__bs=7__to=3600
+  - root: benchmark/running_results_large_pixel26_hanoi_rosame_i_milp_26
+    experiments: "large-corpora__image__vlm=qwen3.8-27b__reason=on__fs=shared__setup=init_final"
+    labels:
+      - ROSAME-I_MILP_26__res=native__ep=5000__mode=fixed__bs=7__budget=none
+      - ROSAME-I_MILP_26__res=native__ep=5000__mode=fixed__bs=7__to=3600
+  - root: benchmark/running_results_large_pixel26_npuzzle_rosame_i_26
+    experiments: "large-corpora__image__vlm=qwen3.8-27b__reason=on__fs=shared__setup=init_final"
+    labels:
+      - ROSAME-I_26__res=native__ep=5000__mode=fixed__bs=10__budget=none
+      - ROSAME-I_26__res=native__ep=5000__mode=fixed__bs=10__to=3600
+  - root: benchmark/running_results_large_pixel26_npuzzle_rosame_i_milp_26
+    experiments: "large-corpora__image__vlm=qwen3.8-27b__reason=on__fs=shared__setup=init_final"
+    labels:
+      - ROSAME-I_MILP_26__res=native__ep=5000__mode=fixed__bs=10__budget=none
+      - ROSAME-I_MILP_26__res=native__ep=5000__mode=fixed__bs=10__to=3600

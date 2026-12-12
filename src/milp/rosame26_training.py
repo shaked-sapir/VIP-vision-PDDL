@@ -66,9 +66,13 @@ padding; and under option B ``a`` *is* the observed action, so ``action_acc`` is
 
 from __future__ import annotations
 
+import os
+import random
+import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Protocol
 
+import numpy as np
 import torch
 import torch.optim as optim
 from torch.utils.data import DataLoader
@@ -265,6 +269,10 @@ class Rosame26Trainer(Rosame26Goal):
         on_built: Optional[Callable[["Rosame26Trainer"], None]] = None,
         timeout_check: Optional[Callable[[], bool]] = None,
         seconds_left: Optional[Callable[[], float]] = None,
+        checkpoint_path: Optional[Path] = None,
+        checkpoint_seconds: float = 1800.0,
+        checkpoint_extra: Optional[Callable[[], Dict[str, Any]]] = None,
+        on_restored: Optional[Callable[[Dict[str, Any]], None]] = None,
     ) -> None:
         """
         Args:
@@ -284,6 +292,12 @@ class Rosame26Trainer(Rosame26Goal):
                 run with ``stop_reason == "timeout"``. ``None`` never times out.
             seconds_left: The fold's remaining wall clock, which caps every
                 solve's time limit. ``None`` passes ``mip_time_limit`` as is.
+            checkpoint_path: Where the run's state is saved at an epoch
+                boundary, and read back when the file exists at the start of
+                training. ``None`` neither saves nor resumes.
+            checkpoint_seconds: Least time between two saves.
+            checkpoint_extra: The caller's own state, stored with each save.
+            on_restored: Called with that stored state when a run resumes.
         """
         super().__init__(str(path), parameters)
         self.mip_repairer = mip_repairer
@@ -291,6 +305,11 @@ class Rosame26Trainer(Rosame26Goal):
         self.on_built = on_built
         self.timeout_check = timeout_check
         self.seconds_left = seconds_left
+        self.checkpoint_path = None if checkpoint_path is None else Path(checkpoint_path)
+        self.checkpoint_seconds = checkpoint_seconds
+        self.checkpoint_extra = checkpoint_extra
+        self.on_restored = on_restored
+        self.resumed_from_epoch: Optional[int] = None
         self.history: List[Dict[str, float]] = []
         self.stopped_early: bool = False
         self.stop_reason: str = EPOCHS_EXHAUSTED
@@ -389,7 +408,9 @@ class Rosame26Trainer(Rosame26Goal):
         self.history = []
         self.stopped_early = False
         self.stop_reason = EPOCHS_EXHAUSTED
-        for epoch in range(parameters["epoch"]):
+        first_epoch = self._restore_checkpoint(loader)
+        last_saved = time.perf_counter()
+        for epoch in range(first_epoch, parameters["epoch"]):
             if self.timeout_check is not None and self.timeout_check():
                 self.stopped_early = True
                 self.stop_reason = TIMEOUT
@@ -445,4 +466,73 @@ class Rosame26Trainer(Rosame26Goal):
                 self.stop_reason = CONVERGED
                 break
 
+            if (
+                self.checkpoint_path is not None
+                and time.perf_counter() - last_saved >= self.checkpoint_seconds
+            ):
+                self._save_checkpoint(loader)
+                last_saved = time.perf_counter()
+
         return self.history
+
+    def _checkpoint_identity(self) -> Dict[str, Any]:
+        """The parameters a checkpoint must share with the run that reads it."""
+        return {key: self.parameters[key] for key in (
+            "domain", "epoch", "batch_size", "pre_mip_epoch", "mip_interval", "seed", "lr")}
+
+    def _save_checkpoint(self, loader: DataLoader) -> None:
+        """Write the run's state after ``self.epoch`` epochs, atomically."""
+        device = torch.device(self.parameters["device"])
+        repairer = self.mip_repairer
+        state = {
+            "identity": self._checkpoint_identity(),
+            "epoch": self.epoch,
+            "history": self.history,
+            "net": self.net.state_dict(),
+            "domain_model": self.domain_model.state_dict(),
+            "optimizer": self.optimizer.state_dict(),
+            "torch_rng": torch.get_rng_state(),
+            "cuda_rng": torch.cuda.get_rng_state_all() if device.type == "cuda" else None,
+            "loader_rng": loader.generator.get_state(),
+            "numpy_rng": np.random.get_state(),
+            "python_rng": random.getstate(),
+            "repairer": repairer.state_dict() if hasattr(repairer, "state_dict") else None,
+            "extra": self.checkpoint_extra() if self.checkpoint_extra is not None else {},
+        }
+        self.checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
+        partial = self.checkpoint_path.with_name(f"{self.checkpoint_path.name}.tmp")
+        torch.save(state, partial)
+        os.replace(partial, self.checkpoint_path)
+
+    def _restore_checkpoint(self, loader: DataLoader) -> int:
+        """Load the saved state when there is one; return the epoch to start at.
+
+        Raises:
+            ValueError: if the checkpoint was written under other parameters.
+        """
+        if self.checkpoint_path is None or not self.checkpoint_path.exists():
+            return 0
+        device = torch.device(self.parameters["device"])
+        state = torch.load(self.checkpoint_path, map_location=device, weights_only=False)
+        if state["identity"] != self._checkpoint_identity():
+            raise ValueError(
+                f"'{self.checkpoint_path}' was written under {state['identity']}, "
+                f"not {self._checkpoint_identity()}"
+            )
+        self.net.load_state_dict(state["net"])
+        self.domain_model.load_state_dict(state["domain_model"])
+        self.optimizer.load_state_dict(state["optimizer"])
+        torch.set_rng_state(state["torch_rng"].cpu())
+        if state["cuda_rng"] is not None and device.type == "cuda":
+            torch.cuda.set_rng_state_all(state["cuda_rng"])
+        loader.generator.set_state(state["loader_rng"].cpu())
+        np.random.set_state(state["numpy_rng"])
+        random.setstate(state["python_rng"])
+        if state["repairer"] is not None and hasattr(self.mip_repairer, "load_state_dict"):
+            self.mip_repairer.load_state_dict(state["repairer"])
+        self.history = state["history"]
+        self.epoch = state["epoch"]
+        self.resumed_from_epoch = state["epoch"]
+        if self.on_restored is not None:
+            self.on_restored(state["extra"])
+        return state["epoch"]

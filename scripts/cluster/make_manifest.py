@@ -48,6 +48,7 @@ _SHARED_FLAG_MAP = {
     "model_constraint_weight": "--model-constraint-weight",
     "conflict_group_strategy": "--conflict-group-strategy",
     "fluent_branch_mode": "--fluent-branch-mode",
+    "test_states_rule": "--test-states-rule",
 }
 
 

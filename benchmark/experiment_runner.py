@@ -21,7 +21,7 @@ import time
 from concurrent.futures import as_completed, ProcessPoolExecutor
 from datetime import datetime
 from pathlib import Path
-from typing import List, Optional
+from typing import Dict, List, Optional
 
 from amlgym.metrics import print_metrics
 
@@ -35,14 +35,18 @@ from benchmark.evaluation.correlation_analysis import aggregate_correlation_tabl
 from benchmark.experiment_running_helpers.data_source import DataSource, ImageDataSource, SimulatedDataSource
 from benchmark.experiment_running_helpers.normalize import normalize_experiment_data
 from benchmark.experiment_running_helpers.run_fold import run_single_fold
+from benchmark.evaluation.test_states_generator import TestStatesRule
 from benchmark.experiment_running_helpers.resume import (
     fold_instance_dir,
     run_params_conflicts,
     try_load_fold_result,
 )
 from src.observation_degradation.masking import MaskingType
-from src.utils.corpus_layout import IMAGE_POOL_SUBPATH, POOL_SUBPATH
+from src.utils.corpus_layout import IMAGE_POOL_SUBPATH, POOL_SUBPATH, pool_problem_dirs
+from src.utils.corpus_variant import write_experiment_variant
+from src.utils.gt_setup import GtSetup
 from src.observation_degradation.noising import NoisingType
+from src.milp.converter import GtAnchoring
 from src.plan_denoising.milp_denoiser.config import PisamMilpConfig
 from src.utils.atomic_json import read_json_or_none, write_json_atomic
 from src.utils.config import load_config
@@ -119,6 +123,37 @@ def _resolve_domain_config(domain_key: str) -> dict:
 # =============================================================================
 # MAIN EXPERIMENT LOOP
 # =============================================================================
+#: The MILP anchoring modes that fix exactly the states a setup gives.
+MILP_ANCHORING_BY_SETUP = {
+    GtSetup.NONE: (GtAnchoring.NONE,),
+    GtSetup.INIT: (GtAnchoring.INIT_ONLY,),
+    GtSetup.FINAL: (GtAnchoring.GT_STATES_ONLY,),
+    GtSetup.INIT_FINAL: (GtAnchoring.ALL_GT_STATES, GtAnchoring.GT_STATES_ONLY),
+}
+
+
+def _gt_setup_params(
+    data_source: DataSource, pisam_milp_configs: Optional[List[PisamMilpConfig]]
+) -> Dict[str, str]:
+    """The ``gt_setup`` run parameter of a non-default setup; empty under ``init``.
+
+    Raises:
+        ValueError: if a MILP arm's ``gt_anchoring`` fixes other states than
+            the setup gives.
+    """
+    gt_setup = getattr(data_source, "gt_setup", GtSetup.INIT)
+    if gt_setup is GtSetup.INIT:
+        return {}
+    allowed = MILP_ANCHORING_BY_SETUP[gt_setup]
+    for config in pisam_milp_configs or []:
+        if config.gt_anchoring not in allowed:
+            raise ValueError(
+                f"gt_setup '{gt_setup.value}' needs pisam_milp.gt_anchoring in "
+                f"{[a.value for a in allowed]}; got '{config.gt_anchoring.value}'"
+            )
+    return {"gt_setup": gt_setup.value}
+
+
 def main(
     domain_key: str,
     data_dir: Path,
@@ -152,6 +187,7 @@ def main(
     events_tracing: bool = False,
     resume: bool = False,
     skipped_baselines: Optional[dict] = None,
+    test_states_rule: Optional[str] = None,
 ):
     """Run benchmark experiments on a single domain.
 
@@ -183,6 +219,8 @@ def main(
         skipped_baselines: ``{baseline name: reason}`` for the arms the
             regime gate kept out of this cell; recorded in run_params.json so
             the manifest says which arms were absent on purpose.
+        test_states_rule: The S_test rule (``TestStatesRule`` value) for folds
+            whose test states are not on disk yet; ``None`` is the generator's default.
     """
     if num_trajectories_list is None:
         num_trajectories_list = [3, 4, 5, 6, 7, 8]
@@ -283,7 +321,9 @@ def main(
             pisam_milp_configs,
         ) + [r.row_name(domain_ref_path) for r in (baselines or [])],
         "normalized": norm_trajs_dir is not None,
+        "test_states_rule": TestStatesRule.parse(test_states_rule).value,
         "data_source_type": type(data_source).__name__,
+        **_gt_setup_params(data_source, pisam_milp_configs),
         "baseline_params": {
             r.row_name(domain_ref_path): r.run_params() for r in (baselines or [])
         },
@@ -295,6 +335,7 @@ def main(
         run_params["p_noise"] = data_source.noising_p
         run_params["masking_strategy"] = data_source.masking_strategy.value
         run_params["noising_strategy"] = data_source.noising_strategy.value
+        run_params["simulation_seed"] = data_source.seed
     if evaluation_results_dir is not None:
         run_params_path = evaluation_results_dir / "run_params.json"
         existing_params = read_json_or_none(run_params_path) if resume else None
@@ -313,11 +354,13 @@ def main(
             _save_run_params(run_params_path, run_params, skip_if_exists=True)
         else:
             _save_run_params(run_params_path, run_params)
+        if isinstance(data_source, ImageDataSource):
+            write_experiment_variant(evaluation_results_dir, data_dir, data_source.gt_setup)
 
     # ── Validate problem directories ─────────────────────────────────────
     testing_dir.mkdir(parents=True, exist_ok=True)
 
-    problem_dirs = sorted([d for d in trajectories_dir.iterdir() if d.is_dir()])
+    problem_dirs = pool_problem_dirs(trajectories_dir)
     n_problems = len(problem_dirs)
 
     if n_problems < 2:
@@ -424,6 +467,7 @@ def main(
                         run_pisam_milp_loop=run_pisam_milp_loop,
                         pisam_milp_configs=pisam_milp_configs,
                         events_tracing=events_tracing,
+                        test_states_rule=test_states_rule,
                     )
                     future = executor.submit(run_single_fold, **fold_kwargs)
                     futures.append(future)
@@ -616,6 +660,10 @@ if __name__ == "__main__":
     # ── Tracing & baselines ──────────────────────────────────────────────
     parser.add_argument('--events-tracing', action='store_true', default=False,
                         help='Enable per-node event tracing during denoising')
+    parser.add_argument('--test-states-rule', type=str, default=None,
+                        choices=[rule.value for rule in TestStatesRule],
+                        help='How S_test treats a walk that reaches the goal early '
+                             '(default: plan_only)')
     parser.add_argument('--resume', action='store_true', default=False,
                         help='Skip fold instances that already completed (fold_result.json present)')
     parser.add_argument(
@@ -741,4 +789,5 @@ if __name__ == "__main__":
         events_tracing=args.events_tracing,
         resume=args.resume,
         skipped_baselines=skipped_baselines,
+        test_states_rule=args.test_states_rule,
     )

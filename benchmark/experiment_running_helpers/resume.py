@@ -36,7 +36,10 @@ _RENAMED_PARAMS = {
 }
 
 #: Keys compared only when the saved run recorded them (added after older runs).
-_OPTIONAL_PARAMS = frozenset({"baseline_params", "skipped_baselines"})
+_OPTIONAL_PARAMS = frozenset({"baseline_params", "skipped_baselines", "simulation_seed"})
+
+#: What a run_params.json written before the key existed is read as holding.
+_VALUE_WHEN_ABSENT = {"test_states_rule": "plan_only"}
 
 
 def fold_instance_dir(testing_dir: Path, fold: int, num_trajs: int, gt_rate: int) -> Path:
@@ -79,8 +82,8 @@ def run_params_conflicts(existing: dict, current: dict) -> List[str]:
     strictly abort a resume when the current config would mix incompatible
     results into an existing experiment directory.
     """
-    existing = _canonical_params(existing)
-    current = _canonical_params(current)
+    existing = {**_VALUE_WHEN_ABSENT, **_canonical_params(existing)}
+    current = {**_VALUE_WHEN_ABSENT, **_canonical_params(current)}
     keys = (set(existing) | set(current)) - RESUME_IGNORED_PARAMS
     keys -= {k for k in _OPTIONAL_PARAMS if k not in existing}
     return sorted(k for k in keys if existing.get(k) != current.get(k))

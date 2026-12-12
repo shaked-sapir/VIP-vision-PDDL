@@ -104,6 +104,18 @@ def find_problem_pddl(search_root: Path, problem_name: str) -> Optional[Path]:
     return None
 
 
+def cell_test_problems(cell: Path, problem_dir: Path) -> List[str]:
+    """The paths of a fold instance's test problems that exist under ``problem_dir``."""
+    fold_info = json.loads((cell / "fold_info.json").read_text())
+    paths = (find_problem_pddl(problem_dir, name) for name in fold_info.get("test_problems", []))
+    return [str(path) for path in paths if path is not None]
+
+
+def find_row_model(cell: Path, algorithm: str) -> Optional[Path]:
+    """The saved model of one ``fold_result.json`` row, anywhere under the cell."""
+    return next(iter(sorted(cell.rglob(f"learned_domain_{algorithm}.pddl"))), None)
+
+
 @contextmanager
 def _fold_result_lock(fold_result_path: Path) -> Iterator[None]:
     """Hold an exclusive advisory lock on a cell's fold_result.json.

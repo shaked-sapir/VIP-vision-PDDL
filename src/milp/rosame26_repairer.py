@@ -352,6 +352,15 @@ class Rosame26MipRepairer:
         """The store :meth:`Rosame26Goal.loss` reads."""
         return self._labels
 
+    def state_dict(self) -> Dict[str, Any]:
+        """What a resumed run needs of this repairer: the labels and the solve record."""
+        return {"labels": self._labels, "rounds": self.rounds}
+
+    def load_state_dict(self, state: Mapping[str, Any]) -> None:
+        """Take over the labels and the solve record of a saved run."""
+        self._labels = state["labels"]
+        self.rounds = list(state["rounds"])
+
     def clear(self) -> None:
         """Drop the traces collected for the previous solve.
 

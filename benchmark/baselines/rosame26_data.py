@@ -30,8 +30,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Dict, List, Mapping, Sequence
+from typing import Callable, Dict, List, Mapping, Sequence, Optional
 
+import os
 import torch
 from PIL import Image
 from pddl_plus_parser.models import Domain
@@ -303,20 +304,68 @@ def load_frames(
     return torch.stack(frames)
 
 
+def streaming_stats(
+    paths: Sequence[Path], image_tf: Callable[[Image.Image], torch.Tensor]
+) -> NormalisationStats:
+    """Per-pixel mean and population std of ``paths``, one frame in memory at a time.
+
+    Raises:
+        ValueError: if ``paths`` is empty, or two frames transform to different shapes.
+    """
+    if not paths:
+        raise ValueError("no frames to load")
+    total: Optional[torch.Tensor] = None
+    squares: Optional[torch.Tensor] = None
+    for path in paths:
+        with Image.open(path) as img:
+            frame = image_tf(img.convert("RGB")).double()
+        if total is None:
+            total, squares = torch.zeros_like(frame), torch.zeros_like(frame)
+        if frame.shape != total.shape:
+            raise ValueError(
+                f"'{path}' transforms to {tuple(frame.shape)} but '{paths[0]}' to "
+                f"{tuple(total.shape)}; an int resize preserves aspect ratio, so "
+                f"frames of different native shapes stay different"
+            )
+        total += frame
+        squares += frame * frame
+    mean = total / len(paths)
+    variance = (squares / len(paths) - mean * mean).clamp_min(0.0)
+    return NormalisationStats(
+        mean=mean.float(), std=variance.sqrt().float().clamp_min(STD_FLOOR)
+    )
+
+
+def stats_cache_path(
+    staging_dir: Path, bench: str, resize: ResizeSpec, cache_dir: Optional[Path] = None
+) -> Path:
+    """Where a corpus's statistic is cached: beside the pool, or under ``cache_dir``.
+
+    Under ``cache_dir`` the file sits in a folder named after the corpus, so one
+    cache directory serves several corpora.
+    """
+    name = f".rosame26_norm__{bench}__res={_resize_tag(resize)}.pt"
+    if cache_dir is None:
+        return Path(staging_dir) / name
+    return Path(cache_dir) / Path(staging_dir).resolve().parents[1].name / name
+
+
 def normalisation_stats(
     staging_dir: Path,
     bench: str,
     resize: ResizeSpec,
     image_tf: Callable[[Image.Image], torch.Tensor],
+    cache_dir: Optional[Path] = None,
 ) -> NormalisationStats:
     """Corpus-level per-pixel mean and std, cached on disk (§4.4).
 
-    The cache is keyed on ``(bench, resize-form)`` and lives beside the corpus,
-    so a fold, a re-run and a backfill of the same cell standardise identically.
-    A cached entry whose shape does not match the frames is stale and recomputed;
-    one frame is loaded to check that, rather than the whole corpus.
+    The cache is keyed on ``(bench, resize-form)`` and lives beside the corpus
+    (or under ``cache_dir``), so a fold, a re-run and a backfill of the same
+    cell standardise identically. A cached entry whose shape does not match the
+    frames is stale and recomputed; one frame is loaded to check that, rather
+    than the whole corpus. The statistic is accumulated frame by frame.
     """
-    cache_path = staging_dir / f".rosame26_norm__{bench}__res={_resize_tag(resize)}.pt"
+    cache_path = stats_cache_path(staging_dir, bench, resize, cache_dir)
     paths = corpus_frame_paths(staging_dir)
 
     if cache_path.exists():
@@ -325,12 +374,11 @@ def normalisation_stats(
         if tuple(cached["mean"].shape) == tuple(probe.shape[1:]):
             return NormalisationStats(mean=cached["mean"], std=cached["std"])
 
-    frames = load_frames(paths, image_tf)
-    stats = NormalisationStats(
-        mean=frames.mean(dim=0),
-        std=frames.std(dim=0, unbiased=False).clamp_min(STD_FLOOR),
-    )
-    torch.save({"mean": stats.mean, "std": stats.std}, cache_path)
+    stats = streaming_stats(paths, image_tf)
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    partial = cache_path.with_name(f"{cache_path.name}.{os.getpid()}.tmp")
+    torch.save({"mean": stats.mean, "std": stats.std}, partial)
+    os.replace(partial, cache_path)
     return stats
 
 
@@ -355,8 +403,12 @@ def build_fold_batch(
     bench: str,
     assets_root: Path,
     resize: ResizeSpec,
+    stats_cache_dir: Optional[Path] = None,
 ) -> FoldBatch:
     """Turn one resolved fold into the network's inputs.
+
+    ``stats_cache_dir`` holds the corpus statistic's cache when the corpus
+    folder itself is not to be written (:func:`stats_cache_path`).
 
     Traces with fewer than three frames are dropped and named in
     :attr:`FoldBatch.dropped`; everything else that does not fit the contract is
@@ -371,7 +423,7 @@ def build_fold_batch(
         bench, corpus_object_union(partial_domain, staging_dir, bench), assets_root
     )
     image_tf = build_image_tf(resize)
-    stats = normalisation_stats(staging_dir, bench, resize, image_tf)
+    stats = normalisation_stats(staging_dir, bench, resize, image_tf, stats_cache_dir)
 
     inputs: List[TraceInput] = []
     kept: List[str] = []

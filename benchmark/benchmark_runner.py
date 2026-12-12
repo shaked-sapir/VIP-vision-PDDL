@@ -41,6 +41,8 @@ Example run config (simulated):
       grid:
         masking_ps: [0.2, 0.4]
         noising_ps: [0.1, 0.15]
+      # Optional: seeds: [42, 142] adds a noise-seed axis; each cell is then
+      # named ...__nseed=<seed> and `seed` is not read.
     domains:
       - {domain_key: blocksworld, data_dir: benchmark/data/blocksworld/<experiment>}
       - {domain_key: hanoi,       data_dir: benchmark/data/hanoi/<experiment>}
@@ -69,6 +71,8 @@ from benchmark.evaluation.cfm.cfm_quality_analysis import generate_cfm_quality_a
 from benchmark.evaluation.cfm.cfm_quality_table import generate_cfm_quality_table
 from benchmark.evaluation.experiment_report import generate_experiment_report
 from benchmark.experiment_running_helpers.data_source import ImageDataSource, SimulatedDataSource
+from benchmark.image_variant_config import add_variant_arguments, apply_variant, requested_variant
+from src.utils.gt_setup import GtSetup
 from src.observation_degradation.masking import MaskingType
 from src.observation_degradation.noising import NoisingType
 from src.plan_denoising.milp_denoiser.config import (
@@ -206,12 +210,15 @@ def _expand_cells(
     selected_domains: Optional[List[str]] = None,
     selected_masks: Optional[List[float]] = None,
     selected_noises: Optional[List[float]] = None,
+    selected_seeds: Optional[List[int]] = None,
 ) -> List[dict]:
     """Build the list of (domain × config) cells from the run config.
 
     Each cell is a dict with keys: domain_key, data_dir, masking_p, noising_p.
     For image runs masking_p / noising_p are None. When `selected_domains` is
     given, only those domains are expanded (subset run without editing the file).
+    A simulated config with ``simulation.seeds`` yields one cell per seed, each
+    with a ``seed`` key.
     """
     source = config.get("source")
     if source not in ("image", "simulated"):
@@ -244,18 +251,44 @@ def _expand_cells(
             "domain_key": d["domain_key"], "data_dir": d["data_dir"],
             "masking_p": mp, "noising_p": np_,
         })
-    return cells
+    seeds = _selected_noise_seeds(sim.get(_SEEDS_KEY), selected_seeds)
+    if seeds is None:
+        return cells
+    return [{**cell, "seed": seed} for cell in cells for seed in seeds]
+
+
+def _selected_noise_seeds(
+    configured: Optional[List[int]], selected: Optional[List[int]]
+) -> Optional[List[int]]:
+    """The noise seeds of a simulated run, or ``None`` without a seed axis.
+
+    Raises:
+        ValueError: if a seed is selected that the config does not list, or
+            any seed is selected while the config has no ``seeds``.
+    """
+    if not configured:
+        if selected:
+            raise ValueError(f"--only-seed {selected} needs simulation.{_SEEDS_KEY} in the config")
+        return None
+    if selected is None:
+        return list(configured)
+    unknown = sorted(set(selected) - set(configured))
+    if unknown:
+        raise ValueError(f"--only-seed {unknown} not in the config's seeds {configured}")
+    return [seed for seed in configured if seed in selected]
 
 
 def _cell_experiment_name(run_name: str, cell: dict) -> str:
     """Compose a distinct experiment_name for a cell.
 
     Image cells (no grid) → run_name (domain is already in the result path).
-    Simulated cells → run_name__mask=<mp>__noise=<np>.
+    Simulated cells → run_name__mask=<mp>__noise=<np>, plus __nseed=<seed>
+    when the run has a noise-seed axis.
     """
     if cell["masking_p"] is None:
         return run_name
-    return f"{run_name}__mask={cell['masking_p']}__noise={cell['noising_p']}"
+    name = f"{run_name}__mask={cell['masking_p']}__noise={cell['noising_p']}"
+    return f"{name}__nseed={cell['seed']}" if "seed" in cell else name
 
 
 def _cell_experiment_paths(run_name: str, cell: dict) -> Tuple[str, str]:
@@ -274,10 +307,11 @@ def _cell_experiment_paths(run_name: str, cell: dict) -> Tuple[str, str]:
 # Data source construction
 # ---------------------------------------------------------------------------
 
-def _build_data_source(source: str, sim_cfg: dict, data_dir: Path, cell: dict):
-    """Construct the DataSource for a cell."""
+def _build_data_source(source: str, sim_cfg: dict, data_dir: Path, cell: dict,
+                       gt_setup: GtSetup = GtSetup.INIT):
+    """Construct the DataSource for a cell under the run's ``gt_setup``."""
     if source == "image":
-        return ImageDataSource()
+        return ImageDataSource(gt_setup=gt_setup)
 
     gt_paths = _discover_gt_trajectories(data_dir)
     return SimulatedDataSource(
@@ -286,7 +320,8 @@ def _build_data_source(source: str, sim_cfg: dict, data_dir: Path, cell: dict):
         masking_p=cell["masking_p"],
         noising_strategy=NoisingType(sim_cfg.get("noising_strategy", "percentage")),
         noising_p=cell["noising_p"],
-        seed=sim_cfg.get("seed", 42),
+        seed=cell.get("seed", sim_cfg.get("seed", 42)),
+        gt_setup=gt_setup,
     )
 
 
@@ -303,6 +338,7 @@ _PASSTHROUGH_KEYS = {
     "max_search_nodes", "search_mode", "node_choosing_strategy",
     "conflict_group_strategy", "fluent_branch_mode",
     "normalize", "force_normalize", "events_tracing", "resume",
+    "test_states_rule",
 }
 
 # Shared-config keys forwarded to the BASELINE RUNNERS rather than to main().
@@ -328,13 +364,21 @@ _RUNNER_KWARG_KEYS = {
     # NOLAM: the flip probability it is given ("oracle" = the fold's realised
     # rate, or a pinned float), its negative-precondition variant, and its seed.
     "nolam_noise", "nolam_allow_neg_precs", "nolam_seed", "nolam_log_space",
+    # The run's GT setup (src/utils/gt_setup.py): the endpoint states the arms
+    # that fix states of their own (a MILP, a CV anchor) fix. Absent = each
+    # arm's own anchors, as before setups.
+    "gt_setup",
 }
 
 
 # Shared-config keys read by this runner itself, never forwarded to main().
 _GATE_KEY = "baseline_regime_gate"
 _GATE_MODES = ("strict", "off")
-_RUN_LEVEL_KEYS = {_GATE_KEY}
+#: The GT setup of a run's data (src/utils/gt_setup.py); builds the data source.
+_GT_SETUP_KEY = "gt_setup"
+#: The noise-seed axis of a simulated run (``simulation.seeds``).
+_SEEDS_KEY = "seeds"
+_RUN_LEVEL_KEYS = {_GATE_KEY, _GT_SETUP_KEY}
 
 
 def _gate_is_strict(shared: dict) -> bool:
@@ -573,6 +617,7 @@ def execute_run(
     run_config: dict, dry_run: bool = False, selected_domains: Optional[List[str]] = None,
     selected_masks: Optional[List[float]] = None,
     selected_noises: Optional[List[float]] = None,
+    selected_seeds: Optional[List[int]] = None,
 ) -> List[CellResult]:
     """Run a benchmark configuration as a batch of experiments — one per cell.
 
@@ -592,6 +637,7 @@ def execute_run(
             → the whole axis. Narrowing all three selectors to one value each is
             how a scheduler runs a single cell per job off one shared config.
         selected_noises: Optional subset of ``simulation.grid.noising_ps``.
+        selected_seeds: Optional subset of ``simulation.seeds``.
 
     Returns:
         One CellResult per executed cell (empty on a dry run).
@@ -604,7 +650,7 @@ def execute_run(
     simulation_config = run_config.get("simulation") or {}
 
     experiment_cells = _expand_cells(
-        run_config, selected_domains, selected_masks, selected_noises
+        run_config, selected_domains, selected_masks, selected_noises, selected_seeds
     )
     domains_label = "all domains" if not selected_domains else f"domains={selected_domains}"
     print(f"Run '{run_name}' (source={source}, {domains_label}): {len(experiment_cells)} cell(s)")
@@ -649,7 +695,10 @@ def execute_run(
             if not data_dir.exists():
                 raise FileNotFoundError(f"data_dir not found: {data_dir}")
 
-            data_source = _build_data_source(source, simulation_config, data_dir, cell)
+            data_source = _build_data_source(
+                source, simulation_config, data_dir, cell,
+                gt_setup=GtSetup.parse(shared.get(_GT_SETUP_KEY)),
+            )
 
             regime = _cell_regime(source, cell, data_dir)
             cell_kwargs = _gate_cell_baselines(shared_experiment_kwargs, regime, gate_strict)
@@ -687,6 +736,18 @@ def _safe_display_name(domain_key: str) -> str:
         return domain_key
 
 
+def selected_training_sizes(configured: List[int], selected: List[int]) -> List[int]:
+    """The configured training sizes that were selected, in configured order.
+
+    Raises:
+        ValueError: if a selected size is not one the config lists.
+    """
+    unknown = sorted(set(selected) - set(configured))
+    if unknown:
+        raise ValueError(f"training sizes {unknown} are not in the config's {configured}")
+    return [size for size in configured if size in selected]
+
+
 # ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
@@ -706,6 +767,9 @@ def _parse_args() -> argparse.Namespace:
                         "n_folds, so this selects which folds to run, it does not "
                         "change the split. One fold per job is how a repair run "
                         "recovers a cell without re-entering its finished folds.")
+    parser.add_argument("--only-num-trajectories", nargs="*", type=int, default=None,
+                        metavar="N", help="Run only these training sizes of the "
+                        "config's num_trajectories (default: all of them).")
     parser.add_argument("--only-mask", nargs="*", type=float, default=None,
                         metavar="P", help="Run only these masking_ps values "
                         "(default: the whole axis). One value per job is how a "
@@ -713,20 +777,31 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--only-noise", nargs="*", type=float, default=None,
                         metavar="P", help="Run only these noising_ps values "
                         "(default: the whole axis).")
+    parser.add_argument("--only-seed", nargs="*", type=int, default=None,
+                        metavar="SEED", help="Run only these noise seeds of the "
+                        "config's simulation.seeds (default: all of them).")
     parser.add_argument("--domains", nargs="*", default=None, metavar="DOMAIN_KEY",
                         help="Subset of domain_keys to run (space-separated). "
                              "Omit to run all domains in the config.")
+    add_variant_arguments(parser)
     return parser.parse_args()
 
 
 if __name__ == "__main__":
     args = _parse_args()
     config = _load_config(args.config)
+    variant = requested_variant(args)
+    if variant is not None:
+        config = apply_variant(config, variant, domains=args.domains)
     if args.only_fold is not None:
         config.setdefault("shared", {})["folds"] = args.only_fold
+    if args.only_num_trajectories is not None:
+        config["shared"]["num_trajectories"] = selected_training_sizes(
+            config["shared"]["num_trajectories"], args.only_num_trajectories)
     results = execute_run(
         config, dry_run=args.dry_run, selected_domains=args.domains,
         selected_masks=args.only_mask, selected_noises=args.only_noise,
+        selected_seeds=args.only_seed,
     )
 
     if results and any(r.status != "ok" for r in results):

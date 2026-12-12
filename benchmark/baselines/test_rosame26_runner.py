@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+from benchmark.algorithm_adapters.rosame_i_runner import AuthorResize
 from benchmark.baselines import BASELINE_REGISTRY, get_baselines
 from benchmark.baselines.base_runner import BaselineRunner
 from src.milp.rosame26_budget import BudgetMode
@@ -89,6 +90,10 @@ class TestResolution:
         runner = Rosame26BaselineRunner(resize=_RESIZE_DEFAULT)
         assert runner.row_name(_domain_file(tmp_path, "blocks")) == "ROSAME-I_26"
 
+    def test_a_papers_resize_names_itself_and_its_batch(self, tmp_path: Path) -> None:
+        runner = Rosame26BaselineRunner(resize=AuthorResize.ICAPS26, batch_size=128)
+        assert runner.row_name(_domain_file(tmp_path, "blocks")) == "ROSAME-I_26__res=icaps26-64x64__bs=128"
+
 
 class TestEpochBudget:
     def test_the_table_covers_every_domain_the_24_arm_covers(self) -> None:
@@ -109,6 +114,65 @@ class TestEpochBudget:
     def test_the_default_budget_gets_no_suffix(self, tmp_path: Path) -> None:
         runner = Rosame26BaselineRunner(epochs=_EPOCH_DEFAULT)
         assert runner.row_name(_domain_file(tmp_path, "blocks")) == "ROSAME-I_26"
+
+    def test_an_off_default_batch_size_is_suffixed_last(self, tmp_path: Path) -> None:
+        runner = Rosame26BaselineRunner(epochs=5000, budget_mode="fixed", batch_size=8)
+        assert (
+            runner.row_name(_domain_file(tmp_path, "blocks"))
+            == "ROSAME-I_26__ep=5000__mode=fixed__bs=8"
+        )
+
+    def test_the_upstream_batch_size_gets_no_suffix(self, tmp_path: Path) -> None:
+        runner = Rosame26BaselineRunner(epochs=5000, batch_size=128)
+        assert runner.row_name(_domain_file(tmp_path, "blocks")) == "ROSAME-I_26__ep=5000"
+
+    def test_a_time_snapshot_is_refused_in_converge_mode(self) -> None:
+        with pytest.raises(ValueError):
+            Rosame26BaselineRunner(budget_mode="converge", snapshot_seconds=3600)
+
+    def test_a_run_that_ended_before_the_limit_has_no_second_model(self, tmp_path: Path) -> None:
+        from benchmark.algorithm_adapters.anytime_snapshots import SnapshotWriter, TimeLimitSnapshot
+
+        runner = Rosame26BaselineRunner(budget_mode="fixed", snapshot_seconds=3600)
+        snapshot = TimeLimitSnapshot(SnapshotWriter(tmp_path), 3600, elapsed=lambda: 10.0)
+        entry = runner._snapshot_row(snapshot, {
+            "loss_history": [{"total_loss": 1.0}] * 4, "stop_reason": "epochs_exhausted",
+            "training_seconds": 10.0, "batch_size": 128})
+        assert entry["label_tag"] == "to=3600"
+        assert entry["model"] is None and entry["same_as_final"] is True
+        assert entry["algorithm_specific"]["reached_limit"] is False
+        assert entry["algorithm_specific"]["ran_epochs"] == 4
+
+    def test_checkpointing_is_refused_in_converge_mode_and_with_several_seeds(self) -> None:
+        with pytest.raises(ValueError):
+            Rosame26BaselineRunner(budget_mode="converge", checkpoint_seconds=600)
+        with pytest.raises(ValueError):
+            Rosame26BaselineRunner(budget_mode="fixed", n_seeds=2, checkpoint_seconds=600)
+
+    def test_a_resumed_run_keeps_its_clock_and_its_snapshot(self, tmp_path: Path) -> None:
+        import time
+
+        from benchmark.algorithm_adapters.anytime_snapshots import SnapshotWriter, TimeLimitSnapshot
+
+        runner = Rosame26BaselineRunner(budget_mode="fixed", snapshot_seconds=3600,
+                                        checkpoint_seconds=600)
+        clock = {"start": time.perf_counter(), "before_resume": 0.0}
+        elapsed = lambda: time.perf_counter() - clock["start"]  # noqa: E731
+        snapshot = TimeLimitSnapshot(SnapshotWriter(tmp_path), 3600, elapsed=elapsed)
+        hooks = runner._checkpoint_hooks(tmp_path, clock, elapsed, snapshot)
+        assert hooks["checkpoint_path"] == tmp_path / "checkpoint.pt"
+        assert hooks["checkpoint_seconds"] == 600
+
+        hooks["on_restored"]({"elapsed_seconds": 5000.0, "snapshot": {
+            "text": "(early)", "epochs": 7, "elapsed_at_capture": 3601.0}})
+        assert clock["before_resume"] == 5000.0
+        assert 5000.0 <= elapsed() < 5001.0
+        assert snapshot.captured and snapshot.epochs == 7
+        assert hooks["checkpoint_extra"]()["snapshot"]["text"] == "(early)"
+
+    def test_checkpointing_is_off_by_default(self, tmp_path: Path) -> None:
+        runner = Rosame26BaselineRunner()
+        assert runner._checkpoint_hooks(tmp_path, {}, lambda: 0.0, None) == {}
 
     def test_both_suffixes_compose(self, tmp_path: Path) -> None:
         runner = Rosame26BaselineRunner(epochs=5000, resize=224)
