@@ -177,6 +177,10 @@ def default_parameters(
     )
 
 
+class CheckpointRestoreError(RuntimeError):
+    """A checkpoint exists but the run could not be continued from it."""
+
+
 class MipRepairer(Protocol):
     """The MILP half of the loop, in the shape ``_run_training`` uses it.
 
@@ -507,24 +511,41 @@ class Rosame26Trainer(Rosame26Goal):
     def _restore_checkpoint(self, loader: DataLoader) -> int:
         """Load the saved state when there is one; return the epoch to start at.
 
+        Every tensor returns to the device it was saved from, except on a
+        CPU-only resume, where all of them load on the CPU.
+
         Raises:
             ValueError: if the checkpoint was written under other parameters.
+            CheckpointRestoreError: if the saved state cannot be loaded back.
         """
         if self.checkpoint_path is None or not self.checkpoint_path.exists():
             return 0
         device = torch.device(self.parameters["device"])
-        state = torch.load(self.checkpoint_path, map_location=device, weights_only=False)
+        state = torch.load(
+            self.checkpoint_path,
+            map_location=None if device.type == "cuda" else "cpu",
+            weights_only=False,
+        )
         if state["identity"] != self._checkpoint_identity():
             raise ValueError(
                 f"'{self.checkpoint_path}' was written under {state['identity']}, "
                 f"not {self._checkpoint_identity()}"
             )
+        try:
+            return self._load_state(state, loader, device)
+        except Exception as error:
+            raise CheckpointRestoreError(
+                f"could not resume from '{self.checkpoint_path}': {error}"
+            ) from error
+
+    def _load_state(self, state: Dict[str, Any], loader: DataLoader, device: torch.device) -> int:
+        """Put a loaded checkpoint's state into the run; return the epoch to start at."""
         self.net.load_state_dict(state["net"])
         self.domain_model.load_state_dict(state["domain_model"])
         self.optimizer.load_state_dict(state["optimizer"])
         torch.set_rng_state(state["torch_rng"].cpu())
         if state["cuda_rng"] is not None and device.type == "cuda":
-            torch.cuda.set_rng_state_all(state["cuda_rng"])
+            torch.cuda.set_rng_state_all([rng.cpu() for rng in state["cuda_rng"]])
         loader.generator.set_state(state["loader_rng"].cpu())
         np.random.set_state(state["numpy_rng"])
         random.setstate(state["python_rng"])

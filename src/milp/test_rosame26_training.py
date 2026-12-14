@@ -804,3 +804,45 @@ def test_no_checkpoint_is_written_before_the_interval(
     _batched_trainer(assets, "ckpt_interval", epoch=3, checkpoint_path=checkpoint,
                      checkpoint_seconds=3600.0).train(fold)
     assert not checkpoint.exists()
+
+
+def test_a_checkpoint_that_cannot_be_loaded_back_raises_and_is_kept(
+    assets: Path, fold: PaddedTraces, tmp_path: Path
+) -> None:
+    checkpoint = tmp_path / "checkpoint.pt"
+    killed = _batched_trainer(assets, "ckpt_broken_a", epoch=4, checkpoint_path=checkpoint,
+                              checkpoint_seconds=0.0, stop_check=_kill_after(3))
+    with pytest.raises(_Killed):
+        killed.train(fold)
+    state = torch.load(checkpoint, weights_only=False)
+    state["loader_rng"] = torch.zeros(3)
+    torch.save(state, checkpoint)
+
+    with pytest.raises(rosame26_training.CheckpointRestoreError):
+        _batched_trainer(assets, "ckpt_broken_b", epoch=4, checkpoint_path=checkpoint).train(fold)
+    assert checkpoint.exists()
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a CUDA device")
+def test_an_interrupted_run_resumes_on_a_gpu(assets: Path, fold: PaddedTraces, tmp_path: Path) -> None:
+    def trainer(name: str, **hooks) -> Rosame26Trainer:
+        parameters = default_parameters(
+            domain=DOMAIN, domain_assets_root=assets, epoch=6, batch_size=2,
+            pre_mip_epoch=1, device="cuda", seed=11)
+        return Rosame26Trainer(assets / name, parameters, mip_repairer=CountingRepairer(), **hooks)
+
+    whole_history = trainer("gpu_whole").train(fold)
+    checkpoint = tmp_path / "checkpoint.pt"
+    with pytest.raises(_Killed):
+        trainer("gpu_killed", checkpoint_path=checkpoint, checkpoint_seconds=0.0,
+                stop_check=_kill_after(4)).train(fold)
+    resumed = trainer("gpu_resumed", checkpoint_path=checkpoint, checkpoint_seconds=0.0)
+    resumed_history = resumed.train(fold)
+
+    assert resumed.resumed_from_epoch == 3
+    assert len(resumed_history) == 6
+    assert [row["total_loss"] for row in resumed_history[:3]] == [
+        row["total_loss"] for row in whole_history[:3]]
+    for ours, theirs in zip(resumed_history[3:], whole_history[3:]):
+        assert ours["total_loss"] == pytest.approx(theirs["total_loss"], rel=1e-3)
+    assert resumed.mip_repairer.solved == 5

@@ -590,7 +590,11 @@ class Rosame26BaselineRunner(BaselineRunner):
             emit_pddl,
             empty_schema_fraction,
         )
-        from src.milp.rosame26_training import Rosame26Trainer, default_parameters
+        from src.milp.rosame26_training import (
+            CheckpointRestoreError,
+            Rosame26Trainer,
+            default_parameters,
+        )
 
         run_dir = Path(work_dir) / "baseline_models" / self.name
         run_dir.mkdir(parents=True, exist_ok=True)
@@ -697,6 +701,8 @@ class Rosame26BaselineRunner(BaselineRunner):
             )
             try:
                 history = trainer.train(fold.batch)
+            except CheckpointRestoreError:
+                raise
             except Exception as error:  # keep one bad seed from killing the cell
                 print(f"  [ROSAME-I 26] seed {seed} failed: {error}")
                 continue
