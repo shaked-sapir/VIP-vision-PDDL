@@ -428,3 +428,60 @@ depot 602 / 603, gripper 605 / 606, hanoi 608 / 609, npuzzle 612 / 613. They
 are first in the account's queue after the Gemma 4-E4B server (`scontrol
 top`). The plan (packing, card, time limits, order) and the ETA follow from
 these numbers.
+
+### Probe results (2026-12-12 to 12-14)
+
+The first ten probes (25492599-613) trained but lost their rows: the runner
+wrote `AuthorResize` into the row and `json.dump` failed. Fixed in
+`641d0db09` (`AuthorResize` is a `str` enum, recorded as `"icaps26"`), probes
+resubmitted as 25500242-251. All on RTX 4090, under MPS. Rates exclude
+loading (snapshot method above).
+
+| Domain | Size 2,000, no MILP: s per step (16 steps/epoch) | 2 copies: throughput vs 1 | Peak GPU, batch 128 | Loading, size 2,000 | Size 100 with MILP: s per solving epoch beyond the DL step | Peak GPU, size 100 | Host memory per run |
+|---|---|---|---|---|---|---|---|
+| blocksworld | 0.19 | 1.63x | 6.0 GB | 150 s | 0.62 | 4.9 GB | 3.7 / 2.0 GB |
+| depot | 0.36 | 1.73x | 8.7 GB | 430 s | 1.20 | 6.9 GB | 4.6 / 2.1 GB |
+| gripper | 0.24 | 1.51x | 9.1 GB | 420 s | 0.64 | 7.3 GB | 4.9 / 2.1 GB |
+| hanoi | 0.37 | 1.63x | 9.7 GB | 145 s | 1.25 | 7.7 GB | 4.7 / 2.1 GB |
+| npuzzle | 1.28 | out of memory | 14.5 GB | 76 s | 3.35 | 10.9 GB | 4.4 / 2.2 GB |
+
+Four copies of a size-100 MILP run fit one 24 GB card only in blocksworld
+(5.6 epochs/s in total against 1.76 alone, 3.2x). Elsewhere two of the four
+ran out of GPU memory; the runner printed `no seed produced a model` and
+exited 0, so `pixel_pack.sbatch` now fails a job whose run printed that.
+Sanity check against the paper's Table 1 (t/ep with MILP, 1,800 traces of 3
+to 9 steps): blocksworld 1.5 to 2.5 s, gripper 2.9 s, 8-puzzle 14.5 s; ours
+without MILP, 2,000 traces of up to 14 to 21 frames: 3.0, 3.9 and 20.4 s.
+
+### Plan and submission (2026-12-14 22:20)
+
+Hours per run alone (5,000 epochs; DL arm / MILP arm), from the rates above;
+a size-500 run has the batch-128 peak of size 2,000:
+
+| Domain | 10 | 50 | 100 | 500 | 2,000 |
+|---|---|---|---|---|---|
+| blocksworld | 0.1 / 0.9 | 0.1 / 1.0 | 0.2 / 1.1 | 1.1 / 1.9 | 4.2 / 5.1 |
+| depot | 0.2 / 1.8 | 0.3 / 1.9 | 0.4 / 2.1 | 2.0 / 3.7 | 8.1 / 9.8 |
+| gripper | 0.1 / 1.0 | 0.2 / 1.0 | 0.3 / 1.1 | 1.4 / 2.2 | 5.5 / 6.4 |
+| hanoi | 0.2 / 1.9 | 0.3 / 2.0 | 0.4 / 2.1 | 2.1 / 3.8 | 8.3 / 10.0 |
+| npuzzle | 0.5 / 5.1 | 0.9 / 5.5 | 1.4 / 6.0 | 7.1 / 11.7 | 28.4 / 33.0 |
+
+979 GPU-hours run alone; packed, about 700 card-hours (npuzzle 423 of
+them). Packs (`image_large_qwen_icaps26_pixel_pack_manifest.csv`, 148 packs,
+commit `f4869eac4`): runs of one domain, size and arm, 3 per card in
+blocksworld, 2 in depot, gripper and hanoi and in npuzzle up to size 100,
+npuzzle 500 and 2,000 alone. Arrays `P64-<size>-<domain>` 25554896-985
+(even ids; time limit about 1.5x the pack's expected time, 3 h to 50 h),
+each followed by a CPU scoring array `S64-<size>-<domain>` (`aftercorr`).
+Arguments: `--epochs 5000 --budget-mode fixed --learn-timeout 1000000
+--snapshot-seconds 3600 --batch-size 128 --checkpoint-seconds 1800
+--defer-evaluation --row-tag budget=none`, out roots
+`benchmark/running_results_large_px64_<domain>_<arm>`. All 64x64 arrays are
+above the original-size runs in the account's queue (nice 0, `scontrol
+top`, sizes ascending).
+
+**ETA.** The five GPU slots are held by original-size depot size-100 runs
+(about 35 h each, 14 to 25 h in on 2026-12-14 22:00), freeing over the next
+10 to 21 hours. From then: sizes 10 to 100 about 120 card-hours (about a day
+on five cards), all 250 runs about 6 days, so around 21-22 December if the
+account keeps five GPUs.

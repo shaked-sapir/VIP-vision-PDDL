@@ -295,6 +295,10 @@ are unreliable.
 
 ## Log
 
+- **2026-12-14** 64x64 probes measured (after a fix: the first ten lost their
+  rows to a JSON error); 250 runs submitted as 148 packs, about 700
+  card-hours, ETA around 21-22 December. Details in
+  `docs/image-experiments-large-qwen-pixel.md`.
 - **2026-12-12** Large-corpora image arms switched to the ICAPS-26 image
   preparation (`--resize icaps26`, a bilinear 64x64 square on the [0, 1] tensor,
   equal to the authors' `TraceResize`) with batch 128, at all five training
