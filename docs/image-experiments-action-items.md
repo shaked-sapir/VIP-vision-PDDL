@@ -295,6 +295,12 @@ are unreliable.
 
 ## Log
 
+- **2026-12-14** Gemma work taken over by the coordinator (session K stopped at
+  its usage limit). 12B's unfinished thinking is a self-checking loop at
+  temperature 0; with the card's sampling and 1,120 image tokens it is as clean
+  as Qwen except npuzzle, which overflows the 16,384-token context.
+  Confirmation run at 32,768 with a fixed seed: job 25558240.
+  `docs/image-experiments-gemma4.md` section 6.
 - **2026-12-14** 64x64 probes measured (after a fix: the first ten lost their
   rows to a JSON error); 250 runs submitted as 148 packs, about 700
   card-hours, ETA around 21-22 December. Details in

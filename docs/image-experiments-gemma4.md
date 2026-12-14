@@ -265,3 +265,55 @@ sampling settings (below).
   25489177 / 79 / 81 / 83 / 85 (one per domain, each after its freeze),
   configs `benchmark/run_config_small_image_gemma4_{e4b,12b}.yaml` (the Qwen
   config with the model's name), commit `1ce00bdd3`.
+
+## 6. What the second servers found (read 2026-12-14 by the coordinator)
+
+Session K stopped at its usage limit on 2026-12-12 before reading these; the
+coordinator took the Gemma work over on 2026-12-14. Both servers ended
+normally (12B 25489172: 13:11-18:33; E4B 25489171: 17:19-19:36).
+
+**Why 12B's thinking does not finish at temperature 0.** Raw dump, one hanoi
+and one blocksworld problem: blocksworld 15 of 15 calls finished, hanoi 7 of
+34. Every cut call ends at the 16,384-token context (13,529 completion
+tokens) with an empty answer after 34,000-47,000 characters of thinking. The
+thinking has the answer and keeps verifying it ("Correct." after each fact,
+"Let's re-verify on_disc", "Wait, the order in the example is ..."): a
+self-checking loop that greedy decoding does not leave.
+
+**Calls cut by the context, by setting (12B):**
+
+| Domain | Card sampling, default image | Card sampling, 1,120 image tokens |
+|---|---|---|
+| blocksworld | 0 / 73 | 0 / 73 |
+| depot | 0 / 47 | 0 / 47 |
+| gripper | 0 / 65 | 0 / 65 |
+| hanoi | 2 / 75 | 9 / 79 |
+| npuzzle | 29 / 81 | 71 / 105 |
+
+npuzzle's cut calls end at prompt + output = 16,384 (`--max-model-len`, the
+`VIP_VLM_MAXLEN` default): its prompt is about 4,400 tokens and its finished
+answers already use a median of 11,200 output tokens.
+
+**Mask / flip (%) on the 331 pre-check frames, every setting run** (flip over
+unmasked atoms; a cut call masks the whole frame):
+
+| Domain | Qwen3.8-27B | 12B t=0 | 12B sampled | 12B sampled, 1,120 | E4B t=0 | E4B 1,120 | E4B sampled | E4B sampled, 1,120 |
+|---|---|---|---|---|---|---|---|---|
+| blocksworld | 0.0 / 0.3 | 2.60 / 1.50 | 0.00 / 0.00 | 0.00 / 0.19 | 9.83 / 6.13 | 21.68 / 6.63 | 12.61 / 7.03 | 17.67 / 5.51 |
+| depot | 0.0 / 2.1 | 0.00 / 2.86 | 0.00 / 2.29 | 0.00 / 2.13 | 0.04 / 8.68 | 0.25 / 6.11 | 1.88 / 9.09 | 0.70 / 7.75 |
+| gripper | 0.0 / 0.0 | 2.20 / 6.91 | 2.03 / 6.00 | 0.00 / 0.00 | 4.84 / 6.81 | 2.03 / 4.99 | 10.22 / 6.85 | 6.81 / 7.19 |
+| hanoi | 0.6 / 4.3 | 8.77 / 5.01 | 0.20 / 1.44 | 2.09 / 0.40 | 7.89 / 11.51 | 9.13 / 8.51 | 5.77 / 12.15 | 5.81 / 9.87 |
+| npuzzle | 0.0 / 0.0 | 17.13 / 1.48 | 12.87 / 0.31 | 24.56 / 0.00 | 12.61 / 1.34 | 20.35 / 1.51 | 23.80 / 1.86 | 27.25 / 2.44 |
+
+12B with the card's sampling (temperature 1.0, top_p 0.95, top_k 64) and 1,120
+image tokens is as clean as Qwen in four domains; its npuzzle mask rate is the
+cut calls. E4B stays noisy at every setting.
+
+**Confirmation run (submitted 2026-12-14):** 12B, card sampling, 1,120 image
+tokens, `seed: 7` in the request (vendor block
+`vllm_gemma4_12b_think_sampled_v1120_seed7`, added to the cluster's
+`config.yaml`; backup `config.yaml.before_seed_block`), context 32,768
+(`VIP_VLM_MAXLEN`), the 331 frames of all five domains: job 25558240, first in
+the account's queue. If npuzzle's calls finish, this is 12B's setting for the
+small and large corpora; E4B keeps temperature 0 and the default image size,
+the setting its small corpora were classified with.
