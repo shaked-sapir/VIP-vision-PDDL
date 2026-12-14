@@ -100,6 +100,11 @@ RCS=()
 for INDEX in "${!PIDS[@]}"; do
     RC=0
     wait "${PIDS[$INDEX]}" || RC=$?
+    IFS='|' read -r _ _ _ _ _ PACK_RUN_LOG <<< "${HARDWARE[$INDEX]}"
+    if [ "$RC" = "0" ] && grep -q "no seed produced a model" "$PACK_RUN_LOG"; then
+        echo "ERROR: ${NAMES[$INDEX]} trained no model (see ${PACK_RUN_LOG})" >&2
+        RC=3
+    fi
     RCS+=("$RC")
     echo "run done: ${NAMES[$INDEX]} rc=${RC}"
     [ "$RC" = "0" ] || FAILED=$((FAILED + 1))
