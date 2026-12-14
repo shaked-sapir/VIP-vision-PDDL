@@ -485,3 +485,49 @@ top`, sizes ascending).
 10 to 21 hours. From then: sizes 10 to 100 about 120 card-hours (about a day
 on five cards), all 250 runs about 6 days, so around 21-22 December if the
 account keeps five GPUs.
+
+## Outcome of the first interruption: the resume failed (found 2026-12-14 22:13)
+
+Both requeued tasks restarted on 2026-12-12 at 20:50 and ended within a
+minute with exit code 0 and no model. A third task had gone the same way:
+`L50-depot-dl` 25237112_34 (depot, fold 1, size 50, ROSAME-I 26). Log of each:
+
+    [ROSAME-I 26] seed 8800 failed: RNG state must be a torch.ByteTensor
+    [ROSAME-I 26] no seed produced a model
+
+Cause: the trainer loaded the checkpoint with every tensor mapped to the
+run's device, so on a GPU the saved CUDA generator states reached
+`torch.cuda.set_rng_state_all` as CUDA tensors. The CPU tests could not see
+this. The runner took the error for a failed seed, left a row with no model
+for the scoring job (which wrote it, all metrics empty) and exited 0, so
+SLURM showed COMPLETED. The three checkpoints were not deleted and are
+intact (epochs and times in the table above; depot fold 1 not read yet).
+This went unnoticed for two days: the size-50 counts in the doc and the
+dashboard included these three empty rows as cells.
+
+Fix (commit `5f3cdf670`): tensors return to the device they were saved from,
+the generator states are handed over as CPU tensors, and a checkpoint that
+cannot be loaded back raises `CheckpointRestoreError` through the runner (the
+job fails, the checkpoint stays, no row is written). New tests: a broken
+checkpoint raises and is kept; an interrupted run resumes on a GPU (skipped
+without CUDA).
+
+Applied on the cluster on 2026-12-14 at 22:15 to both folders that have
+queued jobs, by replacing `src/milp/rosame26_training.py` and
+`benchmark/baselines/rosame26_runner.py` (old copies kept as
+`*.before_resume_fix`); running tasks keep the code they loaded and would
+pick up the fix only if requeued. A slip here: the runner copied into
+`VIP-large-pixel-ck` was the current one, which imports a name that folder's
+older commit does not have, so for about three minutes (22:15 to 22:18) a
+task starting there would have failed at import. No task started in that
+window. The folder's own runner was restored with only the two-line fix, and
+both folders were checked to import.
+
+Then, at 22:20: the three empty rows were removed from their cells'
+`fold_result.json` (copies kept as `fold_result.json.null_row_backup`) and the
+three runs resubmitted, to resume from their checkpoints: `L50-resume-fix`
+25556043 (manifest rows 34, 58, 61), scoring 25556044. A GPU run of the
+resume tests is queued as 25556045. Both are first among the account's own
+pending jobs. The five running size-100 depot runs (14 to 26 hours in) have
+valid checkpoints; if one is requeued it now resumes with the fixed code.
+Outcome of the reruns and of the GPU test: to be added below.
