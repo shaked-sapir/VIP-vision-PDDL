@@ -531,3 +531,15 @@ resume tests is queued as 25556045. Both are first among the account's own
 pending jobs. The five running size-100 depot runs (14 to 26 hours in) have
 valid checkpoints; if one is requeued it now resumes with the fixed code.
 Outcome of the reruns and of the GPU test: to be added below.
+
+2026-12-14 22:21, after the coordinator's answers: the GPU test (25556045)
+and the three reruns (25556043) stay first among the account's own pending
+jobs. Commits `5f3cdf670` and `bd97931e7` pushed. `~/projects/VIP-large-px64`
+holds exactly `5f3cdf670` apart from docs (its three changed files have the
+commit's checksums, and nothing else differs in code between `f4869eac4` and
+`5f3cdf670`), so its `PINNED_COMMIT` now names `5f3cdf670` and the three
+`*.before_resume_fix` copies there were deleted. `VIP-large-pixel-ck` stays
+at `4bebc1a71` plus the fix in the trainer and the two-line change in the
+runner, with its `*.before_resume_fix` copies kept. Both jobs were still
+pending: all five GPU slots are held by the original-size size-100 depot
+runs.
