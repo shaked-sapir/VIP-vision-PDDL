@@ -543,3 +543,10 @@ at `4bebc1a71` plus the fix in the trainer and the two-line change in the
 runner, with its `*.before_resume_fix` copies kept. Both jobs were still
 pending: all five GPU slots are held by the original-size size-100 depot
 runs.
+
+**Queue order changed (user, 2026-12-15 00:00).** All 64x64 arrays first,
+ahead of the Gemma 4-12B check and session E's resume test and reruns: nice 0
+for sizes 10-100, 4 for 500, 6 for 2,000; Gemma 25558240 nice 8; resume test
+25556045 and reruns 25556043 nice 10; original-size size-100 arrays nice
+100000. The five running original-size depot size-100 runs keep their cards
+until they finish.
