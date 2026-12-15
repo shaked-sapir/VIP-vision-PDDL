@@ -550,3 +550,11 @@ for sizes 10-100, 4 for 500, 6 for 2,000; Gemma 25558240 nice 8; resume test
 25556045 and reruns 25556043 nice 10; original-size size-100 arrays nice
 100000. The five running original-size depot size-100 runs keep their cards
 until they finish.
+
+**Owed when 64x64 sizes 10-100 finish (user, 2026-12-15).** A cell-by-cell
+comparison with the original-size runs (same domain, size, arm, fold): share
+of test problems solved, both arms side by side. Trigger: the first cell,
+blocksworld size 10 without MILP, solved 1.00 at 64x64 against 0.35 at
+original size. For the write-up: at 64x64 the text labels of depot and gripper
+(ball numbers, crate and depot names) are unreadable; figure
+`docs/figures/icaps26_resize_side_by_side.png` (not committed).
