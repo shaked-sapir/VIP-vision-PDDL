@@ -558,3 +558,11 @@ blocksworld size 10 without MILP, solved 1.00 at 64x64 against 0.35 at
 original size. For the write-up: at 64x64 the text labels of depot and gripper
 (ball numbers, crate and depot names) are unreadable; figure
 `docs/figures/icaps26_resize_side_by_side.png` (not committed).
+
+**2026-12-16.** Two nodes failed at 08:59 (`NODE_FAIL`): `P64-100-depot` task
+37 (1 h 10 min in) and `P64-50-npuzzle` task 121 (its run had finished) were
+requeued by SLURM. The scheduler started two original-size `L100-depot-milp`
+tasks (47, 50) at 16:27 and 17:35 ahead of pending 64x64 packs. At the user's
+request (21:00) the eight original-size size-100 arrays
+(25237132-146, even ids) are on hold (`scontrol hold`); the two running tasks
+continue. **Release them (`scontrol release`) when the 64x64 runs finish.**
