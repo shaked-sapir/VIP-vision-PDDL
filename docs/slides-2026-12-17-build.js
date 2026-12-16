@@ -79,20 +79,20 @@ pres.addSection({ title: "PI-SAM under VLM noise" });
   s.addText("PI-SAM: one transition is enough to make a fluent an effect", { placeholder: "title" });
   s.addText("Same action, two transitions; fluent f appears in the next state of one and not of the other",
     { x: 0.6, y: 1.25, w: 12.1, h: 0.4, fontSize: 15, italic: true, color: C.text2, margin: 0, isTextBox: true, objectName: "question" });
-  card(s, 0.6, 1.9, 3.9, 2.35, "Transition 1:  s ⊨ ¬f,  s′ ⊨ f",
+  card(s, 0.6, 2.0, 3.9, 1.6, "Transition 1:  s ⊨ ¬f,  s′ ⊨ f",
     ["Both unmasked and f changed", "→ f is added as an effect"], C.accent1, "transition 1");
-  card(s, 0.6, 4.45, 3.9, 2.35, "Transition 2:  s′ ⊨ ¬f",
+  card(s, 0.6, 4.0, 3.9, 1.6, "Transition 2:  s′ ⊨ ¬f",
     ["f is recorded as \"cannot be an effect\"", "→ never read when the model is built"], C.accent2, "transition 2");
-  s.addShape(pres.ShapeType.rightArrow, { x: 4.75, y: 3.85, w: 0.7, h: 0.55, fill: { color: C.text2 }, line: { color: C.text2 }, objectName: "arrow" });
-  s.addShape(pres.ShapeType.roundRect, { x: 5.7, y: 3.35, w: 2.4, h: 1.55, rectRadius: 0.08, fill: { color: C.accent1 }, line: { color: C.accent1 }, objectName: "verdict card" });
+  s.addShape(pres.ShapeType.rightArrow, { x: 4.75, y: 3.53, w: 0.7, h: 0.55, fill: { color: C.text2 }, line: { color: C.text2 }, objectName: "arrow" });
+  s.addShape(pres.ShapeType.roundRect, { x: 5.7, y: 3.03, w: 2.4, h: 1.55, rectRadius: 0.08, fill: { color: C.accent1 }, line: { color: C.accent1 }, objectName: "verdict card" });
   s.addText([{ text: "f is an effect", options: { bold: true, fontSize: 20, breakLine: true } }, { text: "whatever the other transitions show", options: { fontSize: 13 } }],
-    { x: 5.85, y: 3.45, w: 2.1, h: 1.35, color: C.background1, align: "center", valign: "middle", margin: 0, isTextBox: true, objectName: "verdict" });
+    { x: 5.85, y: 3.13, w: 2.1, h: 1.35, color: C.background1, align: "center", valign: "middle", margin: 0, isTextBox: true, objectName: "verdict" });
   bullets(s, [
     [{ text: "Effects = union over transitions. ", bold: true }, { text: "Nothing ever removes an effect." }],
     [{ text: "Preconditions = intersection. ", bold: true }, { text: "One pre-state that shows a true precondition as false and unmasked removes it for good." }],
     [{ text: "\"Cannot be an effect\" ", bold: true }, { text: "is collected (every unmasked literal of s′ rules out its negation) but PI-SAM's final model never uses it." }],
     [{ text: "NPI-SAM ", bold: true, color: C.accent1 }, { text: "treats exactly this disagreement as a conflict, and its MILP repairs the observations until none is left." }],
-  ], 8.5, 1.9, 4.2, 4.9, "rules");
+  ], 8.5, 2.0, 4.2, 4.6, "rules");
   s.addNotes("Code: src/pi_sam/pi_sam_learning.py handle_effects (line 45) and sam_learning/core/matching_utils.py extract_discrete_effects_partial_observability (line 59). An effect needs its atom unmasked in both states.");
 }
 
@@ -159,18 +159,18 @@ pres.addSection({ title: "PI-SAM under VLM noise" });
 {
   const s = pres.addSlide({ masterName: "CONTENT", sectionTitle: "PI-SAM under VLM noise" });
   s.addText("Why VLM noise hurts PI-SAM and not ROSAME", { placeholder: "title" });
-  card(s, 0.6, 1.35, 3.85, 2.6, "PI-SAM: logical, safe", ["Takes every observation at face value.", "One contradicting transition is final."], C.accent2, "pisam");
-  card(s, 4.65, 1.35, 3.85, 2.6, "ROSAME: statistical", ["Fits one model to all transitions.", "A literal wrong in a few of thousands is outvoted; more data helps."], C.accent4, "rosame");
-  card(s, 8.7, 1.35, 4.0, 2.6, "NPI-SAM: logical + repair", ["Repairs the conflicting observations first, then learns like PI-SAM.", "Solves 1.00 in four domains at every size."], C.accent1, "npisam");
+  card(s, 0.6, 1.35, 3.85, 1.85, "PI-SAM: logical, safe", ["Takes every observation at face value.", "One contradicting transition is final."], C.accent2, "pisam");
+  card(s, 4.65, 1.35, 3.85, 1.85, "ROSAME: statistical", ["Fits one model to all transitions.", "A literal wrong in a few of thousands is outvoted; more data helps."], C.accent4, "rosame");
+  card(s, 8.7, 1.35, 4.0, 1.85, "NPI-SAM: logical + repair", ["Repairs the conflicting observations first, then learns like PI-SAM.", "Solves 1.00 in four domains at every size."], C.accent1, "npisam");
   const rows = [header(["Size 2,000", "PI-SAM", "ROSAME", "ROSAME+MILP"]),
     ...[["blocksworld", "0 / 1", "0 / 0", "0 / 0"], ["gripper", "0 / 2", "0 / 0", "0 / 0"], ["hanoi", "20 / 7", "0 / 0", "0 / 0"],
       ["npuzzle", "2 / 2", "0 / 0", "0 / 0"], ["depot", "4 / 2", "2 / 0", "2 / 0"]].map((r, i) => row(r, i, { 1: { color: C.accent2, bold: true } }))];
-  table(s, rows, 0.6, 4.25, 7.9, [2.2, 1.9, 1.9, 1.9], 14, "wrong literals by arm", 0.4);
-  s.addText("spurious effects / lost true preconditions in the learned model, mean over 5 folds", { x: 0.6, y: 6.7, w: 7.9, h: 0.3, fontSize: 11, color: C.text2, margin: 0, isTextBox: true, objectName: "table note" });
+  table(s, rows, 0.6, 3.6, 7.9, [2.2, 1.9, 1.9, 1.9], 14, "wrong literals by arm", 0.42);
+  s.addText("spurious effects / lost true preconditions in the learned model, mean over 5 folds", { x: 0.6, y: 6.25, w: 7.9, h: 0.3, fontSize: 11, color: C.text2, margin: 0, isTextBox: true, objectName: "table note" });
   bullets(s, [
     [{ text: "Hanoi with ROSAME: ", bold: true }, { text: "0.4 wrong effects at size 10 → 0 at 2,000." }],
     [{ text: "Depot fails for every arm ", bold: true }, { text: "(ROSAME 0.46 solved at every size): the VLM's errors there are systematic." }],
-  ], 8.9, 4.25, 3.8, 2.6, "notes", 14);
+  ], 8.9, 3.6, 3.8, 2.6, "notes", 14);
 }
 
 // ---------------------------------------------------------------- section 2
@@ -209,7 +209,7 @@ pres.addSection({ title: "Large corpora" });
     s.addShape(pres.ShapeType.rect, { x: 9.1, y: 4.35 + i * 0.42, w: 0.35, h: 0.08, fill: { color: col }, line: { color: col }, objectName: t + " legend line" });
     s.addText(t, { x: 9.6, y: 4.2 + i * 0.42, w: 3.1, h: 0.38, fontSize: 13, bold: i === 0, color: C.text1, margin: 0, valign: "middle", isTextBox: true, objectName: t + " legend" });
   });
-  s.addText("share of test problems solved vs training trajectories; mean over 5 folds. All 4 arms × 5 sizes × 5 folds are in.",
+  s.addText("share of test problems solved vs training trajectories; mean over 5 folds. Where only two lines show, both ROSAME arms are at 1.00 under NPI-SAM.",
     { x: 9.1, y: 6.0, w: 3.6, h: 0.9, fontSize: 11, color: C.text2, margin: 0, valign: "top", isTextBox: true, objectName: "chart note" });
 }
 
@@ -242,7 +242,7 @@ pres.addSection({ title: "Large corpora" });
 // G. image arms
 {
   const s = pres.addSlide({ masterName: "CONTENT", sectionTitle: "Large corpora" });
-  s.addText("Large corpora, image arms (ROSAME-I 26): now at 64×64, as the authors' code does", { placeholder: "title" });
+  s.addText("Large corpora, image arms: now at 64×64, as in the authors' code", { placeholder: "title" });
   stat(s, 0.6, 1.3, 2.9, "250", "runs at 64×64, batch 128: 5 sizes × 5 folds × 2 arms", C.accent1, "runs stat");
   stat(s, 3.8, 1.3, 2.9, "10-22 min", "per run without MILP, size 10 (npuzzle 92 min)", C.accent4, "dl stat");
   stat(s, 7.0, 1.3, 2.9, "57-115 min", "per run with MILP, size 10; all 5,000 epochs", C.accent4, "milp stat");
