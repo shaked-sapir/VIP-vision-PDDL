@@ -232,6 +232,11 @@ text(s_l2, 6.75, 0.8, 3.1, 4.2, [
     "pi-sam: one pass over the data",
 ], size=13)
 
+# L3a. original vs 64x64 examples
+s_img = new_slide("image arms: original size vs 64x64, per domain")
+s_img.shapes.add_picture(IMG + "resize_examples.png", Inches(0.3), Inches(0.72), width=Inches(9.4))
+note(s_img, 0.21, 4.95, 9.6, "one frame per domain; bottom row = each frame after the ICAPS-26 preparation (bilinear 64x64 square), enlarged without smoothing. depot and gripper's labels become unreadable; hanoi is squeezed sideways", size=10)
+
 # L3. image arms
 s_l3 = new_slide("large corpus: image arms (rosame-I 26), 10 traces")
 text(s_l3, 0.21, 0.8, 9.6, 1.6, [
@@ -306,8 +311,8 @@ text(s_n, 0.21, 0.8, 9.6, 4.6, [
 ], size=16)
 
 # ---------------------------------------------------------------- order
-new = [s_rates, s_a, s_b, s_c, s_d, s_l1, s_l2, s_l3, s_l50, s_l100, s_n]
-order = [orig[0], orig[1], orig[2], orig[9], s_rates, *orig[3:8], s_a, s_b, s_c, s_d, s_l1, s_l2, s_l3, s_l50, s_l100, s_n]
+new = [s_rates, s_a, s_b, s_c, s_d, s_l1, s_l2, s_img, s_l3, s_l50, s_l100, s_n]
+order = [orig[0], orig[1], orig[2], orig[9], s_rates, *orig[3:8], s_a, s_b, s_c, s_d, s_l1, s_l2, s_img, s_l3, s_l50, s_l100, s_n]
 sld = prs.slides._sldIdLst
 ids = {s.slide_id: el for el in sld for s in prs.slides if int(el.get("id")) == s.slide_id}
 els = [next(el for el in sld if int(el.get("id")) == s.slide_id) for s in order]
