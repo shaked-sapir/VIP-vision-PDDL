@@ -566,3 +566,11 @@ tasks (47, 50) at 16:27 and 17:35 ahead of pending 64x64 packs. At the user's
 request (21:00) the eight original-size size-100 arrays
 (25237132-146, even ids) are on hold (`scontrol hold`); the two running tasks
 continue. **Release them (`scontrol release`) when the 64x64 runs finish.**
+
+**2026-12-17.** The two packs requeued after the node failure
+(`P64-100-depot` 37, `P64-50-npuzzle` 121) had sunk below the size-500 and
+2,000 arrays; moved to the top (`scontrol top`). Finding: at 64x64 the
+ROSAME-I+MILP 26 arm on gripper learns `pick` and `drop` without their
+`(at-robby ?r)` precondition in every fold at sizes 10, 50 and 100 (solving
+0.15-0.18, identical by fold across sizes); the arm without MILP keeps it in
+every fold, and so does the original-size MILP arm at size 50 (1.00).

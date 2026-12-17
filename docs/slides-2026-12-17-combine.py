@@ -233,7 +233,7 @@ text(s_l2, 6.75, 0.8, 3.1, 4.2, [
 ], size=13)
 
 # L3. image arms
-s_l3 = new_slide("large corpus: image arms (rosame-I 26)")
+s_l3 = new_slide("large corpus: image arms (rosame-I 26), 10 traces")
 text(s_l3, 0.21, 0.8, 9.6, 1.6, [
     "now at 64x64 with batch 128, exactly as the authors' code prepares the frames (their TraceResize)",
     (1, "250 runs (5 sizes x 5 folds x 2 arms); sizes 10-100 done, 500 running, 2,000 queued; ETA ~21-22 Dec"),
@@ -252,7 +252,49 @@ table(s_l3, 0.25, 2.95, 7.2, [
 text(s_l3, 7.6, 2.95, 2.3, 2.3, [
     "without MILP, folds swing between all and nothing",
     "at 64x64 depot and gripper's text labels are unreadable",
+    "gripper +MILP at 64x64 loses (at-robby ?r) in pick and drop",
 ], size=12)
+
+def image_size_slide(n, lines, rows, notes):
+    sl = new_slide(f"large corpus: image arms (rosame-I 26), {n} traces")
+    text(sl, 0.21, 0.8, 9.6, 1.4, lines, size=14)
+    legend(sl, 0.21, 2.25, [("npi-sam", NPI), ("rosame-I", RSI), ("rosame-I+MILP", RSIM)], size=16)
+    table(sl, 0.25, 2.75, 7.2, [[f"{n} traces", "rosame-I: original → 64x64", "rosame-I+MILP: original → 64x64", "npi-sam"], *rows],
+          [1.3, 2.25, 2.65, 1.0], size=11, row_h=0.3, color_cols={3: NPI}, bold_cols=(3,))
+    note(sl, 0.21, 4.65, 7.3, "share of test problems solved, mean over 5 folds unless marked; 64x64 runs all 5,000 epochs", size=10)
+    text(sl, 7.6, 2.75, 2.3, 2.6, notes, size=12)
+    return sl
+
+
+s_l50 = image_size_slide(50, [
+    "64x64, batch 128: 9 of 10 domain-arm pairs complete; npuzzle +MILP fold 4 pending (requeued after a node failure)",
+    (1, "minutes per run: 13-26 without MILP (npuzzle 98), 62-123 with MILP (npuzzle 343)"),
+    "original size, 5,000 epochs: 4 runs still pending (depot x2, gripper, hanoi)",
+], [
+    ["blocksworld", "1.00 → 1.00", "1.00 → 1.00", "1.00"],
+    ["depot", "0.83 (4 folds) → 0.88", "1.00 (4 folds) → 1.00", "0.77"],
+    ["gripper", "1.00 (4 folds) → 1.00", "1.00 → 0.16", "1.00"],
+    ["hanoi", "1.00 → 1.00", "1.00 (4 folds) → 1.00", "1.00"],
+    ["npuzzle", "1.00 → 1.00", "1.00 → 1.00 (4 folds)", "1.00"],
+], [
+    "both arms solve nearly everything at 50 traces, at either size",
+    "gripper +MILP at 64x64: pick and drop lose (at-robby ?r) in every fold and size, so plans fail",
+])
+
+s_l100 = image_size_slide(100, [
+    "64x64, batch 128: 9 of 10 domain-arm pairs complete; depot +MILP fold 4 pending (requeued after a node failure)",
+    (1, "minutes per run: 21-35 without MILP (npuzzle 109), 66-129 with MILP (npuzzle 274)"),
+    "original size: only depot without MILP done (1.00); the rest on hold until the 64x64 runs finish",
+], [
+    ["blocksworld", "— → 1.00", "— → 1.00", "1.00"],
+    ["depot", "1.00 → 1.00", "— → 1.00 (4 folds)", "0.88"],
+    ["gripper", "— → 1.00", "— → 0.16", "1.00"],
+    ["hanoi", "— → 1.00", "— → 1.00", "1.00"],
+    ["npuzzle", "— → 1.00", "— → 1.00", "1.00"],
+], [
+    "at 64x64 every domain-arm pair solves 1.00, except gripper +MILP (0.16)",
+    "depot: 64x64 image arms 1.00, npi-sam 0.88",
+])
 
 # N. next steps
 s_n = new_slide("next steps")
@@ -264,8 +306,8 @@ text(s_n, 0.21, 0.8, 9.6, 4.6, [
 ], size=16)
 
 # ---------------------------------------------------------------- order
-new = [s_rates, s_a, s_b, s_c, s_d, s_l1, s_l2, s_l3, s_n]
-order = [orig[0], orig[1], orig[2], orig[9], s_rates, *orig[3:8], s_a, s_b, s_c, s_d, s_l1, s_l2, s_l3, s_n]
+new = [s_rates, s_a, s_b, s_c, s_d, s_l1, s_l2, s_l3, s_l50, s_l100, s_n]
+order = [orig[0], orig[1], orig[2], orig[9], s_rates, *orig[3:8], s_a, s_b, s_c, s_d, s_l1, s_l2, s_l3, s_l50, s_l100, s_n]
 sld = prs.slides._sldIdLst
 ids = {s.slide_id: el for el in sld for s in prs.slides if int(el.get("id")) == s.slide_id}
 els = [next(el for el in sld if int(el.get("id")) == s.slide_id) for s in order]
