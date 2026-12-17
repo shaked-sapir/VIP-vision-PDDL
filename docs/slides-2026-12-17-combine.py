@@ -241,7 +241,7 @@ note(s_img, 0.21, 4.95, 9.6, "one frame per domain; bottom row = each frame afte
 s_l3 = new_slide("large corpus: image arms (rosame-I 26), 10 traces")
 text(s_l3, 0.21, 0.8, 9.6, 1.6, [
     "now at 64x64 with batch 128, exactly as the authors' code prepares the frames (their TraceResize)",
-    (1, "250 runs (5 sizes x 5 folds x 2 arms); sizes 10-100 done, 500 running, 2,000 queued; ETA ~21-22 Dec"),
+    (1, "250 runs (5 sizes x 5 folds x 2 arms); sizes 10-100 complete, 500 running, 2,000 queued; ETA ~21-22 Dec"),
     (1, "size 10: 10-22 min per run without MILP (npuzzle 92), 57-115 min with MILP; all 5,000 epochs"),
     "original image size, 5,000 epochs: sizes 10 and 50 done; size 100 on hold until the 64x64 runs finish",
 ], size=14)
@@ -272,7 +272,7 @@ def image_size_slide(n, lines, rows, notes):
 
 
 s_l50 = image_size_slide(50, [
-    "64x64, batch 128: 9 of 10 domain-arm pairs complete; npuzzle +MILP fold 4 pending (requeued after a node failure)",
+    "64x64, batch 128: complete (all 5 folds of every domain and arm)",
     (1, "minutes per run: 13-26 without MILP (npuzzle 98), 62-123 with MILP (npuzzle 343)"),
     "original size, 5,000 epochs: 4 runs still pending (depot x2, gripper, hanoi)",
 ], [
@@ -280,19 +280,19 @@ s_l50 = image_size_slide(50, [
     ["depot", "0.83 (4 folds) → 0.88", "1.00 (4 folds) → 1.00", "0.77"],
     ["gripper", "1.00 (4 folds) → 1.00", "1.00 → 0.16", "1.00"],
     ["hanoi", "1.00 → 1.00", "1.00 (4 folds) → 1.00", "1.00"],
-    ["npuzzle", "1.00 → 1.00", "1.00 → 1.00 (4 folds)", "1.00"],
+    ["npuzzle", "1.00 → 1.00", "1.00 → 1.00", "1.00"],
 ], [
     "both arms solve nearly everything at 50 traces, at either size",
     "gripper +MILP at 64x64: pick and drop lose (at-robby ?r) in every fold and size, so plans fail",
 ])
 
 s_l100 = image_size_slide(100, [
-    "64x64, batch 128: 9 of 10 domain-arm pairs complete; depot +MILP fold 4 pending (requeued after a node failure)",
+    "64x64, batch 128: complete; depot +MILP fold 4 resumed from its checkpoint after a node failure",
     (1, "minutes per run: 21-35 without MILP (npuzzle 109), 66-129 with MILP (npuzzle 274)"),
     "original size: only depot without MILP done (1.00); the rest on hold until the 64x64 runs finish",
 ], [
     ["blocksworld", "— → 1.00", "— → 1.00", "1.00"],
-    ["depot", "1.00 → 1.00", "— → 1.00 (4 folds)", "0.88"],
+    ["depot", "1.00 → 1.00", "— → 1.00", "0.88"],
     ["gripper", "— → 1.00", "— → 0.16", "1.00"],
     ["hanoi", "— → 1.00", "— → 1.00", "1.00"],
     ["npuzzle", "— → 1.00", "— → 1.00", "1.00"],

@@ -574,3 +574,9 @@ ROSAME-I+MILP 26 arm on gripper learns `pick` and `drop` without their
 `(at-robby ?r)` precondition in every fold at sizes 10, 50 and 100 (solving
 0.15-0.18, identical by fold across sizes); the arm without MILP keeps it in
 every fold, and so does the original-size MILP arm at size 50 (1.00).
+
+**2026-12-17 10:00.** The two requeued packs finished: 64x64 sizes 10, 50 and
+100 are complete. `P64-100-depot` 37 (depot fold 4, ROSAME-I+MILP 26) resumed
+from its checkpoint at epoch 3,713 (`elapsed_before_resume_seconds` 6,096),
+ran to 5,000 epochs and solved 1.00: the first real resume after commit
+5f3cdf670. `P64-50-npuzzle` 121 found its row already present and stopped.
