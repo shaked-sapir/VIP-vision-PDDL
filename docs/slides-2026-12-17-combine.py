@@ -203,6 +203,26 @@ text(s_d, 6.45, 2.85, 3.4, 2.2, [
     "depot is hard for every arm (rosame 0.46 at every size): its errors are systematic",
 ], size=13)
 
+# D2. depot
+s_dep = new_slide("why rosame fails on depot (large corpus)")
+table(s_dep, 0.2, 0.8, 5.2, [
+    ["wrong precondition (2,000 traces)", "pi-sam", "npi-sam", "rosame", "rosame+MILP"],
+    ["unload requires (clear ?p)", "0/5", "1/5", "5/5", "5/5"],
+    ["drop requires (clear ?pl)", "0/5", "1/5", "5/5", "5/5"],
+], [1.85, 0.6, 0.7, 0.7, 1.35], size=10, row_h=0.3)
+table(s_dep, 5.6, 0.8, 4.2, [
+    ["pre-state fact (fold 0)", "ground truth", "vlm reads true"],
+    ["(clear ?p) before unload\n(package in the truck)", "false in all 2,889", "70.5%"],
+    ["(clear ?pl) before drop", "true in 5,862 of 5,863", "57.8%"],
+], [1.75, 1.45, 1.0], size=10, row_h=0.3)
+note(s_dep, 0.21, 2.05, 9.6, "left: folds (of 5) whose learned model has the precondition; neither is in the reference domain", size=10)
+text(s_dep, 0.21, 2.45, 9.6, 3.0, [
+    [("rosame follows the majority: ", True, ROS), ("the package reads as clear in 70% of unload pre-states, so \"the package must be clear\" becomes a precondition of unload. a package in a truck is never clear, so unload can never apply and no plan can take a package out of a truck: likely why rosame stays at 0.46", False, None)],
+    [("pi-sam keeps a precondition only if every transition supports it: ", True, PIS), ("the 852 unloads that show the package not clear remove it for good. false positives cannot create preconditions; rare false negatives on true ones are what hurt pi-sam", False, None)],
+    [("the MILP does not rescue rosame: ", True, RSM), ("its minimal repair agrees with the 70% majority. npi-sam learns preconditions with pi-sam's rule after its repair (kept in 1 fold of 5)", False, None)],
+    "elsewhere vlm errors are rare and scattered, so rosame's averaging wins; depot's are systematic",
+], size=13)
+
 # L1. large corpus vlm
 s_l1 = new_slide("large corpus (10-2,000 traces): vlm solving ratio")
 text(s_l1, 0.21, 0.8, 9.6, 1.25, [
@@ -312,8 +332,8 @@ text(s_n, 0.21, 0.8, 9.6, 4.6, [
 ], size=16)
 
 # ---------------------------------------------------------------- order
-new = [s_rates, s_a, s_b, s_c, s_d, s_l1, s_l2, s_img, s_l3, s_l50, s_l100, s_n]
-order = [orig[0], orig[1], orig[2], orig[9], s_rates, *orig[3:8], s_a, s_b, s_c, s_d, s_l1, s_l2, s_img, s_l3, s_l50, s_l100, s_n]
+new = [s_rates, s_a, s_b, s_c, s_d, s_dep, s_l1, s_l2, s_img, s_l3, s_l50, s_l100, s_n]
+order = [orig[0], orig[1], orig[2], orig[9], s_rates, *orig[3:8], s_a, s_b, s_c, s_d, s_dep, s_l1, s_l2, s_img, s_l3, s_l50, s_l100, s_n]
 sld = prs.slides._sldIdLst
 ids = {s.slide_id: el for el in sld for s in prs.slides if int(el.get("id")) == s.slide_id}
 els = [next(el for el in sld if int(el.get("id")) == s.slide_id) for s in order]
