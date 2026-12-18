@@ -27,6 +27,7 @@ from benchmark.experiment_running_helpers.simulated_data_utils import (
     build_gt_trajectory_lookup,
     load_gt_observation,
 )
+from src.utils.gt_setup import GtSetup
 from src.utils.masking import load_masked_observation
 from src.utils.pddl_naming import rewrite_symbols, spelling_map
 from src.utils.pddl_state import get_state_grounded_predicates
@@ -221,6 +222,7 @@ def realised_corruption(
     prepared_trajectories: Sequence[Tuple],
     domain_path: Path,
     gt_lookup: Mapping[str, Path],
+    uncounted_setup: GtSetup = GtSetup.NONE,
 ) -> RealisedCorruption:
     """Measure a fold's observations against their GT trajectories, frame by frame.
 
@@ -229,6 +231,8 @@ def realised_corruption(
             tuples, the fold's prepared inputs.
         domain_path: The reference domain.
         gt_lookup: ``{problem name: GT .trajectory}``; see :func:`gt_trajectory_lookup`.
+        uncounted_setup: The endpoint states this setup gives are left out of
+            every count.
 
     Raises:
         KeyError: If a trajectory's problem has no GT entry.
@@ -240,7 +244,11 @@ def realised_corruption(
         prepared_trajectories, domain_path, gt_lookup
     ):
         previous: Optional[FrozenSet[AtomKey]] = None
+        uncounted = uncounted_setup.state_indices(len(observed_states))
         for index, (observed_state, truth_state) in enumerate(zip(observed_states, truth_states)):
+            if index in uncounted:
+                previous = None
+                continue
             atoms, masked, flipped = state_flips(observed_state, truth_state)
             total.add(atoms, masked, len(flipped))
             (frame0 if index == 0 else later).add(atoms, masked, len(flipped))
@@ -257,6 +265,8 @@ def realised_rates(
     prepared_trajectories: Sequence[Tuple],
     domain_path: Path,
     gt_lookup: Mapping[str, Path],
+    uncounted_setup: GtSetup = GtSetup.NONE,
 ) -> RealisedRates:
     """The fold-wide totals of :func:`realised_corruption`; same arguments, same errors."""
-    return realised_corruption(prepared_trajectories, domain_path, gt_lookup).total
+    return realised_corruption(
+        prepared_trajectories, domain_path, gt_lookup, uncounted_setup).total

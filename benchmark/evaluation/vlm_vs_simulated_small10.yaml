@@ -1,0 +1,156 @@
+# Columns of docs/image-experiments-small-qwen-simulated.md, read by
+# benchmark/evaluation/vlm_vs_simulated_report.py.
+arms:
+  PISAM: PI-SAM
+  "PISAM_MILP_LOOP__gt=all_gt_states__schema=pre_and_add": NPI-SAM (MILP loop)
+  ROSAME_24: ROSAME
+  ROSAME_MILP_24: ROSAME+MILP
+domains:
+  blocksworld:
+    image:
+      label: VLM
+      experiment: "benchmark/running_results/blocksworld/TO=600__image-small10__vlm=qwen3.8-27b__reason=on__fs=shared__setup=init_final"
+      corpus: "benchmark/data/blocksworld/small10__vlm=qwen3.8-27b__reason=on__fs=shared__setup=init_final"
+    simulated:
+      - label: "sim matched (p=0.0014)"
+        corpus: "benchmark/data/blocksworld/small10__symbolic"
+        experiments:
+          - "benchmark/running_results/blocksworld/TO=600__sim-small10__setup=init_final__nstrat=random__mask=0.0__noise=0.0014__nseed=42"
+          - "benchmark/running_results/blocksworld/TO=600__sim-small10__setup=init_final__nstrat=random__mask=0.0__noise=0.0014__nseed=142"
+          - "benchmark/running_results/blocksworld/TO=600__sim-small10__setup=init_final__nstrat=random__mask=0.0__noise=0.0014__nseed=242"
+      - label: "sim 5 %"
+        corpus: "benchmark/data/blocksworld/small10__symbolic"
+        experiments:
+          - "benchmark/running_results/blocksworld/TO=600__sim-small10__setup=init_final__nstrat=percentage__mask=0.0__noise=0.05__nseed=42"
+          - "benchmark/running_results/blocksworld/TO=600__sim-small10__setup=init_final__nstrat=percentage__mask=0.0__noise=0.05__nseed=142"
+          - "benchmark/running_results/blocksworld/TO=600__sim-small10__setup=init_final__nstrat=percentage__mask=0.0__noise=0.05__nseed=242"
+      - label: "sim 10 %"
+        corpus: "benchmark/data/blocksworld/small10__symbolic"
+        experiments:
+          - "benchmark/running_results/blocksworld/TO=600__sim-small10__setup=init_final__nstrat=percentage__mask=0.0__noise=0.1__nseed=42"
+          - "benchmark/running_results/blocksworld/TO=600__sim-small10__setup=init_final__nstrat=percentage__mask=0.0__noise=0.1__nseed=142"
+          - "benchmark/running_results/blocksworld/TO=600__sim-small10__setup=init_final__nstrat=percentage__mask=0.0__noise=0.1__nseed=242"
+      - label: "sim 20 %"
+        corpus: "benchmark/data/blocksworld/small10__symbolic"
+        experiments:
+          - "benchmark/running_results/blocksworld/TO=600__sim-small10__setup=init_final__nstrat=percentage__mask=0.0__noise=0.2__nseed=42"
+          - "benchmark/running_results/blocksworld/TO=600__sim-small10__setup=init_final__nstrat=percentage__mask=0.0__noise=0.2__nseed=142"
+          - "benchmark/running_results/blocksworld/TO=600__sim-small10__setup=init_final__nstrat=percentage__mask=0.0__noise=0.2__nseed=242"
+  depot:
+    image:
+      label: VLM
+      experiment: "benchmark/running_results/depot/TO=600__image-small10__vlm=qwen3.8-27b__reason=on__fs=shared__setup=init_final"
+      corpus: "benchmark/data/depot/small10__vlm=qwen3.8-27b__reason=on__fs=shared__setup=init_final"
+    simulated:
+      - label: "sim matched (p=0.031)"
+        corpus: "benchmark/data/depot/small10__symbolic"
+        experiments:
+          - "benchmark/running_results/depot/TO=600__sim-small10__setup=init_final__nstrat=random__mask=0.0__noise=0.031__nseed=42"
+          - "benchmark/running_results/depot/TO=600__sim-small10__setup=init_final__nstrat=random__mask=0.0__noise=0.031__nseed=142"
+          - "benchmark/running_results/depot/TO=600__sim-small10__setup=init_final__nstrat=random__mask=0.0__noise=0.031__nseed=242"
+      - label: "sim 5 %"
+        corpus: "benchmark/data/depot/small10__symbolic"
+        experiments:
+          - "benchmark/running_results/depot/TO=600__sim-small10__setup=init_final__nstrat=percentage__mask=0.0__noise=0.05__nseed=42"
+          - "benchmark/running_results/depot/TO=600__sim-small10__setup=init_final__nstrat=percentage__mask=0.0__noise=0.05__nseed=142"
+          - "benchmark/running_results/depot/TO=600__sim-small10__setup=init_final__nstrat=percentage__mask=0.0__noise=0.05__nseed=242"
+      - label: "sim 10 %"
+        corpus: "benchmark/data/depot/small10__symbolic"
+        experiments:
+          - "benchmark/running_results/depot/TO=600__sim-small10__setup=init_final__nstrat=percentage__mask=0.0__noise=0.1__nseed=42"
+          - "benchmark/running_results/depot/TO=600__sim-small10__setup=init_final__nstrat=percentage__mask=0.0__noise=0.1__nseed=142"
+          - "benchmark/running_results/depot/TO=600__sim-small10__setup=init_final__nstrat=percentage__mask=0.0__noise=0.1__nseed=242"
+      - label: "sim 20 %"
+        corpus: "benchmark/data/depot/small10__symbolic"
+        experiments:
+          - "benchmark/running_results/depot/TO=600__sim-small10__setup=init_final__nstrat=percentage__mask=0.0__noise=0.2__nseed=42"
+          - "benchmark/running_results/depot/TO=600__sim-small10__setup=init_final__nstrat=percentage__mask=0.0__noise=0.2__nseed=142"
+          - "benchmark/running_results/depot/TO=600__sim-small10__setup=init_final__nstrat=percentage__mask=0.0__noise=0.2__nseed=242"
+  gripper:
+    image:
+      label: VLM
+      experiment: "benchmark/running_results/gripper/TO=600__image-small10__vlm=qwen3.8-27b__reason=on__fs=shared__setup=init_final"
+      corpus: "benchmark/data/gripper/small10__vlm=qwen3.8-27b__reason=on__fs=shared__setup=init_final"
+    simulated:
+      - label: "sim matched (p=0.0)"
+        corpus: "benchmark/data/gripper/small10__symbolic"
+        experiments:
+          - "benchmark/running_results/gripper/TO=600__sim-small10__setup=init_final__nstrat=random__mask=0.0__noise=0.0__nseed=42"
+      - label: "sim 5 %"
+        corpus: "benchmark/data/gripper/small10__symbolic"
+        experiments:
+          - "benchmark/running_results/gripper/TO=600__sim-small10__setup=init_final__nstrat=percentage__mask=0.0__noise=0.05__nseed=42"
+          - "benchmark/running_results/gripper/TO=600__sim-small10__setup=init_final__nstrat=percentage__mask=0.0__noise=0.05__nseed=142"
+          - "benchmark/running_results/gripper/TO=600__sim-small10__setup=init_final__nstrat=percentage__mask=0.0__noise=0.05__nseed=242"
+      - label: "sim 10 %"
+        corpus: "benchmark/data/gripper/small10__symbolic"
+        experiments:
+          - "benchmark/running_results/gripper/TO=600__sim-small10__setup=init_final__nstrat=percentage__mask=0.0__noise=0.1__nseed=42"
+          - "benchmark/running_results/gripper/TO=600__sim-small10__setup=init_final__nstrat=percentage__mask=0.0__noise=0.1__nseed=142"
+          - "benchmark/running_results/gripper/TO=600__sim-small10__setup=init_final__nstrat=percentage__mask=0.0__noise=0.1__nseed=242"
+      - label: "sim 20 %"
+        corpus: "benchmark/data/gripper/small10__symbolic"
+        experiments:
+          - "benchmark/running_results/gripper/TO=600__sim-small10__setup=init_final__nstrat=percentage__mask=0.0__noise=0.2__nseed=42"
+          - "benchmark/running_results/gripper/TO=600__sim-small10__setup=init_final__nstrat=percentage__mask=0.0__noise=0.2__nseed=142"
+          - "benchmark/running_results/gripper/TO=600__sim-small10__setup=init_final__nstrat=percentage__mask=0.0__noise=0.2__nseed=242"
+  hanoi:
+    image:
+      label: VLM
+      experiment: "benchmark/running_results/hanoi/TO=600__image-small10__vlm=qwen3.8-27b__reason=on__fs=shared__setup=init_final"
+      corpus: "benchmark/data/hanoi/small10__vlm=qwen3.8-27b__reason=on__fs=shared__setup=init_final"
+    simulated:
+      - label: "sim matched (p=0.0082)"
+        corpus: "benchmark/data/hanoi/small10__symbolic"
+        experiments:
+          - "benchmark/running_results/hanoi/TO=600__sim-small10__setup=init_final__nstrat=random__mask=0.0__noise=0.0082__nseed=42"
+          - "benchmark/running_results/hanoi/TO=600__sim-small10__setup=init_final__nstrat=random__mask=0.0__noise=0.0082__nseed=142"
+          - "benchmark/running_results/hanoi/TO=600__sim-small10__setup=init_final__nstrat=random__mask=0.0__noise=0.0082__nseed=242"
+      - label: "sim 5 %"
+        corpus: "benchmark/data/hanoi/small10__symbolic"
+        experiments:
+          - "benchmark/running_results/hanoi/TO=600__sim-small10__setup=init_final__nstrat=percentage__mask=0.0__noise=0.05__nseed=42"
+          - "benchmark/running_results/hanoi/TO=600__sim-small10__setup=init_final__nstrat=percentage__mask=0.0__noise=0.05__nseed=142"
+          - "benchmark/running_results/hanoi/TO=600__sim-small10__setup=init_final__nstrat=percentage__mask=0.0__noise=0.05__nseed=242"
+      - label: "sim 10 %"
+        corpus: "benchmark/data/hanoi/small10__symbolic"
+        experiments:
+          - "benchmark/running_results/hanoi/TO=600__sim-small10__setup=init_final__nstrat=percentage__mask=0.0__noise=0.1__nseed=42"
+          - "benchmark/running_results/hanoi/TO=600__sim-small10__setup=init_final__nstrat=percentage__mask=0.0__noise=0.1__nseed=142"
+          - "benchmark/running_results/hanoi/TO=600__sim-small10__setup=init_final__nstrat=percentage__mask=0.0__noise=0.1__nseed=242"
+      - label: "sim 20 %"
+        corpus: "benchmark/data/hanoi/small10__symbolic"
+        experiments:
+          - "benchmark/running_results/hanoi/TO=600__sim-small10__setup=init_final__nstrat=percentage__mask=0.0__noise=0.2__nseed=42"
+          - "benchmark/running_results/hanoi/TO=600__sim-small10__setup=init_final__nstrat=percentage__mask=0.0__noise=0.2__nseed=142"
+          - "benchmark/running_results/hanoi/TO=600__sim-small10__setup=init_final__nstrat=percentage__mask=0.0__noise=0.2__nseed=242"
+  npuzzle:
+    image:
+      label: VLM
+      experiment: "benchmark/running_results/npuzzle/TO=600__image-small10__vlm=qwen3.8-27b__reason=on__fs=shared__setup=init_final"
+      corpus: "benchmark/data/npuzzle/small10__vlm=qwen3.8-27b__reason=on__fs=shared__setup=init_final"
+    simulated:
+      - label: "sim matched (p=0.0013)"
+        corpus: "benchmark/data/npuzzle/small10__symbolic"
+        experiments:
+          - "benchmark/running_results/npuzzle/TO=600__sim-small10__setup=init_final__nstrat=random__mask=0.0__noise=0.0013__nseed=42"
+          - "benchmark/running_results/npuzzle/TO=600__sim-small10__setup=init_final__nstrat=random__mask=0.0__noise=0.0013__nseed=142"
+          - "benchmark/running_results/npuzzle/TO=600__sim-small10__setup=init_final__nstrat=random__mask=0.0__noise=0.0013__nseed=242"
+      - label: "sim 5 %"
+        corpus: "benchmark/data/npuzzle/small10__symbolic"
+        experiments:
+          - "benchmark/running_results/npuzzle/TO=600__sim-small10__setup=init_final__nstrat=percentage__mask=0.0__noise=0.05__nseed=42"
+          - "benchmark/running_results/npuzzle/TO=600__sim-small10__setup=init_final__nstrat=percentage__mask=0.0__noise=0.05__nseed=142"
+          - "benchmark/running_results/npuzzle/TO=600__sim-small10__setup=init_final__nstrat=percentage__mask=0.0__noise=0.05__nseed=242"
+      - label: "sim 10 %"
+        corpus: "benchmark/data/npuzzle/small10__symbolic"
+        experiments:
+          - "benchmark/running_results/npuzzle/TO=600__sim-small10__setup=init_final__nstrat=percentage__mask=0.0__noise=0.1__nseed=42"
+          - "benchmark/running_results/npuzzle/TO=600__sim-small10__setup=init_final__nstrat=percentage__mask=0.0__noise=0.1__nseed=142"
+          - "benchmark/running_results/npuzzle/TO=600__sim-small10__setup=init_final__nstrat=percentage__mask=0.0__noise=0.1__nseed=242"
+      - label: "sim 20 %"
+        corpus: "benchmark/data/npuzzle/small10__symbolic"
+        experiments:
+          - "benchmark/running_results/npuzzle/TO=600__sim-small10__setup=init_final__nstrat=percentage__mask=0.0__noise=0.2__nseed=42"
+          - "benchmark/running_results/npuzzle/TO=600__sim-small10__setup=init_final__nstrat=percentage__mask=0.0__noise=0.2__nseed=142"
+          - "benchmark/running_results/npuzzle/TO=600__sim-small10__setup=init_final__nstrat=percentage__mask=0.0__noise=0.2__nseed=242"

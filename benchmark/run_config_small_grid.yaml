@@ -45,6 +45,7 @@ shared:
   conflict_group_strategy: largest
   fluent_branch_mode: single
   events_tracing: false
+  test_states_rule: plan_only             # S_test rule of this sweep's existing folds; min_distinct continues a walk past the goal to 5 distinct states
   normalize: false
   resume: true
   batch_size: 0

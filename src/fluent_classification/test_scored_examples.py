@@ -40,6 +40,16 @@ def test_a_fact_outside_the_universe_is_kept_as_true():
     assert all(line.endswith(": 0") for line in lines if not line.startswith("odd"))
 
 
+def test_a_stored_fact_that_carries_a_score_is_scored_once():
+    rendered = _classifier()._scored_examples([("img.png", ["ontable(a:block): 2", "handempty(): 2"])])
+    assert rendered == [("img.png", [
+        "clear(a:block): 0",
+        "handempty(): 2",
+        "holding(a:block): 0",
+        "ontable(a:block): 2",
+    ])]
+
+
 def test_the_stored_example_is_untouched():
     """``construct_trajectory_from_images`` still reads the bare facts as state 0."""
     classifier = _classifier()

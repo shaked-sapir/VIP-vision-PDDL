@@ -1,28 +1,20 @@
-
-(define (problem problem0) (:domain blocks)
-  (:objects
+(define (problem blocks-example)
+    (:domain blocks)
+    (:objects
+        d - block
+        b - block
         a - block
-	b - block
-	c - block
-	d - block
-  )
-  (:init 
-	(clear a)
-	(clear b)
-	(clear c)
-	(clear d)
-	(handempty)
-	(ontable a)
-	(ontable b)
-	(ontable c)
-	(ontable d)
-  )
-  (:goal (and
-	(clear c)
-	(clear d)
-	(handfull)
-	(holding a)
-	(on c b)
-	(ontable b)
-	(ontable d)))
+        c - block
+    )
+    (:init
+        (clear a)
+        (clear c)
+        (clear d)
+        (ontable a)
+        (ontable b)
+        (ontable c)
+        (on d b)
+        (handempty)
+    )
+    (:goal (and (on a d)))
 )

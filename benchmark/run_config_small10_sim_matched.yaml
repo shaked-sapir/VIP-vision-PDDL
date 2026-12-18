@@ -1,0 +1,81 @@
+# Simulated counterpart of the small image experiment
+# (benchmark/run_config_small_image_qwen.yaml): the same 10 problems, folds,
+# training sizes, arms, budgets and init+final GT setup, on the symbolic pool
+# benchmark/data/<domain>/small10__symbolic (benchmark/stage_simulated_corpus.py),
+# with the interior states corrupted by random noise instead of by the VLM.
+# Matched level: each atom of an interior state flips independently with the
+# probability that reproduces the domain's VLM flip rate on interior frames
+# after fold preparation (blocksworld 0.126 %, depot 2.775 %, gripper 0 %,
+# hanoi 0.729 %, npuzzle 0.127 %).
+#
+# One cell = one (domain, noise, seed):
+#   python -m benchmark.benchmark_runner --config benchmark/run_config_small10_sim_matched.yaml --domains <d> --only-noise <p> --only-seed <s> --only-fold <f>
+# On the cluster: scripts/cluster_image/simulated_fold.sbatch. Report:
+# docs/image-experiments-small-qwen-simulated.md.
+
+run_name: TO=600__sim-small10__setup=init_final__nstrat=random
+source: simulated
+
+shared:
+  n_folds: 5
+  cv_scheme: montecarlo                 # an independent 80/20 split per fold: 8 train / 2 test of 10
+  gt_setup: init_final                  # states 0 and T of every training trajectory stay clean
+  num_trajectories: [3, 4, 5, 6, 7, 8]
+  gt_rates: [0]
+  learning_timeout_seconds: 600
+  planning_timeout_seconds: 60
+  search_mode: dfs
+  node_choosing_strategy: model_patch_first
+  model_constraint_weight: 0.0
+  conflict_group_strategy: largest
+  fluent_branch_mode: single
+  events_tracing: false
+  test_states_rule: min_distinct
+  resume: true
+  # Symbolic ROSAME arms: the small-data settings of run_config.yaml.
+  batch_size: 0                         # one optimizer step per trace
+  normalize_base_loss: false
+  rosame_seed: 8800
+  algorithms: [pisam_milp_loop, pisam, rosame_24, rosame_milp_24]
+  baseline_regime_gate: strict
+
+  # benchmark/milp_configs/npisam_schema_nonempty_small.yaml with one solve
+  # capped at 60 s. The row is PISAM_MILP_LOOP__schema=pre_and_add.
+  pisam_milp:
+    eq16: off
+    lambda_pre: 0.4
+    gt_anchoring: all_gt_states         # fixes the setup's two states
+    schema_nonempty: pre_and_add
+    solver: cpsat
+    time_limit_seconds: 60              # cap for ONE solve
+    sampler: random
+    subset_size: half
+    learner_input: subset_only
+    pool_policy: frozen
+    co_sample_conflicts: off
+    w_prior: tiebreak
+    seed: 42
+    stop:
+      budget_seconds:                   # blank = inherit learning_timeout_seconds
+      no_improvement_rounds:            # blank = off
+      stop_on_perfect_fit: true
+      max_rounds:
+      stop_on_fixpoint: true
+    eval:
+      effect_mismatch_weight: 1.0
+      inapplicability_weight: 1.0
+
+simulation:
+  masking_strategy: percentage
+  noising_strategy: random
+  seeds: [42, 142, 242]                 # noise seeds; a cell is named ...__nseed=<seed>
+  grid:
+    masking_ps: [0.0]
+    noising_ps: [0.0, 0.0013, 0.0014, 0.0082, 0.031]   # matched per domain: gripper 0.0, npuzzle 0.0013, blocksworld 0.0014, hanoi 0.0082, depot 0.031
+
+domains:
+  - {domain_key: blocksworld, data_dir: "benchmark/data/blocksworld/small10__symbolic"}
+  - {domain_key: hanoi, data_dir: "benchmark/data/hanoi/small10__symbolic"}
+  - {domain_key: npuzzle, data_dir: "benchmark/data/npuzzle/small10__symbolic"}
+  - {domain_key: depot, data_dir: "benchmark/data/depot/small10__symbolic"}
+  - {domain_key: gripper, data_dir: "benchmark/data/gripper/small10__symbolic"}

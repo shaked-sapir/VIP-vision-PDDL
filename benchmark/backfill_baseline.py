@@ -41,6 +41,11 @@ Options:
     --dry-run   List what would run without learning/writing anything.
     --force     Re-run and replace rows even if the algorithm already has one.
     --cells     Restrict to cell dirs whose name contains this substring.
+    --gt-setup  The GT setup the runners anchor under (none | init | final |
+                init_final), or ``legacy`` for each arm's own anchors as before
+                setups. Default: the experiment's ``run_params.json`` value; an
+                image experiment that records none is ``init``, a simulated one
+                is ``legacy``.
 """
 
 from __future__ import annotations
@@ -74,13 +79,19 @@ from benchmark.backfill_nogt_s0 import (
     output_cell,
     staged_observations_dir,
 )
+from benchmark.algorithm_adapters.rosame_i_runner import AuthorResize
 from benchmark.baselines import RESIZE_FROM_TABLE, ResizeSpec, resolve_baselines
-from benchmark.baselines.regime import DegradationRegime, gate_baselines
+from benchmark.baselines.regime import DegradationRegime, gate_baselines, is_simulated_run
 from benchmark.baselines.rosame_milp_runner import FREE_GOAL_MODE, GT_GOAL_MODE
 from benchmark.experiment_running_helpers.result_builders import evaluate_and_build_result
 from benchmark.experiment_running_helpers.resume import FOLD_RESULT_FILENAME
 from benchmark.experiment_running_helpers.statistics import count_total_transitions_and_gt
 from src.milp.converter import GtAnchoring
+from src.utils.atomic_json import read_json_or_none, write_json_atomic
+from src.utils.gt_setup import GtSetup
+
+#: ``--gt-setup`` value that hands the runners no setup.
+LEGACY_GT_SETUP = "legacy"
 
 
 def _build_prepared_trajectories(
@@ -129,6 +140,48 @@ def _experiment_regime(exp_dir: Path, data_dir: Path) -> Optional[DegradationReg
         return None
 
 
+def experiment_gt_setup(
+    run_params: Optional[dict], override: Optional[str] = None
+) -> Optional[GtSetup]:
+    """The GT setup an experiment's baselines run under; ``None`` hands them none.
+
+    Args:
+        run_params: The experiment's parsed ``run_params.json``, or ``None``.
+        override: A ``--gt-setup`` value; ``legacy`` forces ``None``.
+
+    Returns:
+        The override when given; else the recorded ``gt_setup``; else ``init``
+        for an image experiment and ``None`` for a simulated one or one with no
+        ``run_params.json``.
+
+    Raises:
+        ValueError: on an unknown setup value.
+    """
+    if override == LEGACY_GT_SETUP:
+        return None
+    if override is not None:
+        return GtSetup.parse(override)
+    if run_params is None:
+        return None
+    recorded = run_params.get("gt_setup")
+    if recorded is None and is_simulated_run(run_params):
+        return None
+    return GtSetup.parse(recorded)
+
+
+def explicit_endpoint_flags(args: argparse.Namespace) -> List[str]:
+    """The flags the operator passed that a GT setup decides by itself."""
+    flags = {"--goal-mode": "goal_mode", "--milp-gt-anchoring": "milp_gt_anchoring"}
+    return [flag for flag, dest in flags.items() if getattr(args, dest, None) is not None]
+
+
+def with_gt_setup(runner_kwargs: dict, gt_setup: Optional[GtSetup]) -> dict:
+    """``runner_kwargs`` plus the setup; unchanged when there is none."""
+    if gt_setup is None:
+        return dict(runner_kwargs)
+    return {**runner_kwargs, "gt_setup": gt_setup}
+
+
 def _copy_shared_fields(fold_result_path: Path) -> dict:
     """Copy shared data-context fields from an existing row (if any)."""
     if not fold_result_path.exists():
@@ -146,6 +199,25 @@ def _copy_shared_fields(fold_result_path: Path) -> dict:
     return {}
 
 
+#: Entries a ``--defer-evaluation`` run learned and a later pass scores.
+PENDING_ROWS_FILENAME = "pending_rows.json"
+
+
+def same_scores_row(row: dict, algorithm: str, algorithm_specific: dict) -> dict:
+    """A copy of a scored row under another label, marked as holding the same model."""
+    return {
+        **row,
+        "algorithm": algorithm,
+        "algorithm_specific": {**algorithm_specific, "same_model_as": row["algorithm"]},
+    }
+
+
+def row_label_suffix(staged_root: Optional[Path], row_tag: Optional[str]) -> str:
+    """What every row label of a run gains: the staged-observations tag, then ``row_tag``."""
+    staged = "" if staged_root is None else f"__{ROW_TAG}"
+    return staged + (f"__{row_tag}" if row_tag else "")
+
+
 def backfill_cell(
     cell: Path,
     problem_dir: Path,
@@ -158,6 +230,9 @@ def backfill_cell(
     regime: Optional[DegradationRegime] = None,
     out_root: Optional[Path] = None,
     staged_root: Optional[Path] = None,
+    row_tag: Optional[str] = None,
+    defer_evaluation: bool = False,
+    evaluate_pending: bool = False,
 ) -> str:
     """Backfill one cell. Returns a status string: done | dry | skip | gated | invalid.
 
@@ -172,6 +247,12 @@ def backfill_cell(
     ``staged_root``, when given, is a ``backfill_nogt_s0`` tree: the runners learn
     from that tree's no-clean-state observations of the cell instead of the frozen
     ones, and every row label gains ``__s0=noisy``.
+
+    ``row_tag``, when given, is appended to every row label as ``__<row_tag>``.
+
+    ``defer_evaluation`` learns and leaves the rows unscored in the output
+    cell's ``pending_rows.json``; ``evaluate_pending`` learns nothing and scores
+    what such a run left there.
     """
     parsed = parse_cell_name(cell.name)
     if parsed is None:
@@ -194,11 +275,16 @@ def backfill_cell(
     out_cell = cell if out_root is None else output_cell(out_root, cell).resolve()
     domain_ref = out_cell / "domain_reference.pddl"
     fold_result_path = out_cell / FOLD_RESULT_FILENAME
-    existing = existing_algorithms(fold_result_path)
-    label_suffix = "" if staged_root is None else f"__{ROW_TAG}"
+    pending = read_pending_rows(out_cell)
+    existing = existing_algorithms(fold_result_path) + [e["algorithm"] for e in pending]
+    label_suffix = row_label_suffix(staged_root, row_tag)
+    extra_row_suffix = row_label_suffix(staged_root, None)
     labels = {id(r): r.row_name(cell / "domain_reference.pddl") + label_suffix for r in baselines}
     todo = [r for r in baselines if force or labels[id(r)] not in existing]
-    if not todo:
+    if evaluate_pending and not pending:
+        print(f"  [SKIP] {cell.name}: nothing pending evaluation")
+        return "skip"
+    if not todo and not evaluate_pending:
         print(f"  [SKIP] {cell.name}: all requested baselines already present")
         return "skip"
 
@@ -215,6 +301,14 @@ def backfill_cell(
 
     test_states = find_test_states(cell)
     test_states_str = str(test_states.resolve()) if test_states is not None else None
+
+    if evaluate_pending:
+        shared = _copy_shared_fields(cell / FOLD_RESULT_FILENAME) or _copy_shared_fields(fold_result_path)
+        _score_entries(pending, out_cell, domain_ref, bench_name, fold, num_trajs, gt_rate,
+                       test_problem_paths, test_states_str, shared, fold_result_path,
+                       planning_timeout)
+        (out_cell / PENDING_ROWS_FILENAME).unlink()
+        return "done"
 
     staged_cell = None if staged_root is None else output_cell(staged_root, cell)
     observations = (
@@ -253,9 +347,112 @@ def backfill_cell(
         _learn_and_score(
             todo, prepared, out_cell, domain_ref, bench_name, fold, num_trajs, gt_rate,
             test_problem_paths, test_states_str, shared, fold_result_path,
-            planning_timeout, learn_timeout, label_suffix,
+            planning_timeout, learn_timeout, label_suffix, extra_row_suffix,
+            defer_evaluation,
         )
     return "done"
+
+
+def read_pending_rows(cell: Path) -> List[dict]:
+    """The learned-but-unscored entries of a cell; empty when there are none."""
+    return read_json_or_none(cell / PENDING_ROWS_FILENAME) or []
+
+
+def _learn_entries(
+    runner,
+    prepared: List[Tuple[Path, Optional[Path], Path, set]],
+    work_cell: Path,
+    domain_ref: Path,
+    learn_timeout: int,
+    label_suffix: str,
+    extra_row_suffix: str,
+) -> List[dict]:
+    """Run one runner and return its rows-to-be: the run's own, then its ``extra_rows``.
+
+    An entry holds ``algorithm``, ``model``, ``learning_time_seconds`` and
+    ``algorithm_specific``; an extra row marked ``same_as_final`` holds
+    ``same_scores_as`` (the run's own label) and no model.
+    """
+    algo_name = runner.row_name(domain_ref) + label_suffix
+    print(f"  [{algo_name}] {work_cell.name}: learning...")
+    learn_start = time.perf_counter()
+    model, extra_info = runner.learn(
+        domain_path=domain_ref,
+        prepared_trajectories=prepared,
+        work_dir=work_cell,
+        timeout_seconds=learn_timeout,
+    )
+    extra_info = extra_info or {}
+    learn_time = (time.perf_counter() - learn_start
+                  + float(extra_info.get("elapsed_before_resume_seconds", 0.0)))
+    extra_rows = extra_info.pop("extra_rows", [])
+
+    entries = [{"algorithm": algo_name, "model": model, "learning_time_seconds": learn_time,
+                "algorithm_specific": extra_info}]
+    for extra in extra_rows:
+        entry = {
+            "algorithm": f"{runner.row_name(domain_ref)}{extra_row_suffix}__{extra['label_tag']}",
+            "model": extra["model"],
+            "learning_time_seconds": extra.get("learning_time_seconds", learn_time),
+            "algorithm_specific": extra["algorithm_specific"],
+        }
+        if extra.get("same_as_final"):
+            entry["same_scores_as"] = algo_name
+        entries.append(entry)
+    for entry in entries:
+        if entry["model"]:
+            model_dir = work_cell / "baseline_models" / entry["algorithm"]
+            model_dir.mkdir(parents=True, exist_ok=True)
+            (model_dir / "model.pddl").write_text(entry["model"])
+    return entries
+
+
+def _score_entries(
+    entries: List[dict],
+    work_cell: Path,
+    domain_ref: Path,
+    bench_name: str,
+    fold: int,
+    num_trajs: int,
+    gt_rate: int,
+    test_problem_paths: List[str],
+    test_states_str: Optional[str],
+    shared: dict,
+    fold_result_path: Path,
+    planning_timeout: int,
+) -> None:
+    """Evaluate each entry and merge its row; a ``same_scores_as`` entry repeats that row's scores."""
+    null_metrics = {k: None for k in NULL_METRIC_KEYS}
+    scored: dict = {}
+
+    # AMLGym's problem_solving writes ./tmp to the cwd — work inside the cell
+    # (same protection as run_fold).
+    original_cwd = os.getcwd()
+    os.chdir(work_cell)
+    try:
+        for entry in entries:
+            name = entry["algorithm"]
+            if entry.get("same_scores_as"):
+                row = same_scores_row(scored[entry["same_scores_as"]], name,
+                                      entry["algorithm_specific"])
+            else:
+                print(f"  [{name}] {work_cell.name}: evaluating...")
+                row = evaluate_and_build_result(
+                    entry["model"], name, bench_name, fold, num_trajs, gt_rate,
+                    test_problem_paths, domain_ref, work_cell.parent,
+                    null_metrics, work_cell,
+                    total_transitions=shared.get("total_transitions"),
+                    total_gt_transitions=shared.get("total_gt_transitions"),
+                    learning_time_seconds=entry["learning_time_seconds"],
+                    algorithm_specific=entry["algorithm_specific"],
+                    planning_timeout=planning_timeout,
+                    test_states_path=test_states_str,
+                )
+            scored[name] = row
+            merge_row(fold_result_path, row)
+            print(f"  [{name}] {work_cell.name}: row merged into {fold_result_path}")
+    finally:
+        os.chdir(original_cwd)
 
 
 def _learn_and_score(
@@ -274,65 +471,48 @@ def _learn_and_score(
     planning_timeout: int,
     learn_timeout: int,
     label_suffix: str = "",
+    extra_row_suffix: str = "",
+    defer_evaluation: bool = False,
 ) -> None:
-    """Run each runner on ``prepared`` inside ``work_cell`` and merge its row.
+    """Run each runner on ``prepared`` inside ``work_cell`` and merge its rows.
 
-    ``label_suffix`` is appended to every runner's row label.
+    ``label_suffix`` is appended to every runner's row label. A runner's report
+    may hold ``extra_rows``: further models of the same run, each scored as its
+    own row labelled ``<row name><extra_row_suffix>__<label_tag>``; an entry
+    marked ``same_as_final`` repeats the run's own scores. With
+    ``defer_evaluation`` nothing is scored: the entries are appended to the
+    cell's ``pending_rows.json`` for a later ``--evaluate-pending`` pass.
     """
-    null_metrics = {k: None for k in NULL_METRIC_KEYS}
-
-    # AMLGym's problem_solving writes ./tmp to the cwd — work inside the cell
-    # (same protection as run_fold).
-    original_cwd = os.getcwd()
-    os.chdir(work_cell)
-    try:
-        for runner in runners:
-            algo_name = runner.row_name(domain_ref) + label_suffix
-            print(f"  [{algo_name}] {work_cell.name}: learning...")
-            learn_start = time.perf_counter()
-            model, extra_info = runner.learn(
-                domain_path=domain_ref,
-                prepared_trajectories=prepared,
-                work_dir=work_cell,
-                timeout_seconds=learn_timeout,
-            )
-            learn_time = time.perf_counter() - learn_start
-
-            if model:
-                model_dir = work_cell / "baseline_models" / algo_name
-                model_dir.mkdir(parents=True, exist_ok=True)
-                (model_dir / "model.pddl").write_text(model)
-
-            print(f"  [{algo_name}] {work_cell.name}: evaluating...")
-            row = evaluate_and_build_result(
-                model, algo_name, bench_name, fold, num_trajs, gt_rate,
-                test_problem_paths, domain_ref, work_cell.parent,
-                null_metrics, work_cell,
-                total_transitions=shared.get("total_transitions"),
-                total_gt_transitions=shared.get("total_gt_transitions"),
-                learning_time_seconds=learn_time,
-                algorithm_specific=extra_info or {},
-                planning_timeout=planning_timeout,
-                test_states_path=test_states_str,
-            )
-            merge_row(fold_result_path, row)
-            print(f"  [{algo_name}] {work_cell.name}: row merged into {fold_result_path}")
-    finally:
-        os.chdir(original_cwd)
+    for runner in runners:
+        entries = _learn_entries(runner, prepared, work_cell, domain_ref, learn_timeout,
+                                 label_suffix, extra_row_suffix)
+        if defer_evaluation:
+            pending = read_pending_rows(work_cell)
+            names = {entry["algorithm"] for entry in entries}
+            write_json_atomic(work_cell / PENDING_ROWS_FILENAME,
+                              [e for e in pending if e["algorithm"] not in names] + entries)
+            print(f"  [{entries[0]['algorithm']}] {work_cell.name}: "
+                  f"{len(entries)} row(s) left for --evaluate-pending")
+            continue
+        _score_entries(entries, work_cell, domain_ref, bench_name, fold, num_trajs, gt_rate,
+                       test_problem_paths, test_states_str, shared, fold_result_path,
+                       planning_timeout)
 
 
 # ── Parallel execution (one process per cell) ──────────────────────────────
 
 def _parse_resize(value: str) -> ResizeSpec:
-    """``--resize`` argument -> ``int`` | ``[h, w]`` | ``None`` (native)."""
+    """``--resize`` argument -> ``int`` | ``[h, w]`` | ``None`` (native) | :class:`AuthorResize`."""
     text = value.strip().lower()
     if text in ("native", "none", "null"):
         return None
+    if text in {form.value for form in AuthorResize}:
+        return AuthorResize(text)
     if "," in text:
         parts = [p.strip() for p in text.split(",")]
         if len(parts) != 2:
             raise argparse.ArgumentTypeError(
-                f"--resize expects N, H,W or 'native'; got {value!r}"
+                f"--resize expects N, H,W, 'native', 'icaps24' or 'icaps26'; got {value!r}"
             )
         try:
             return [int(p) for p in parts]
@@ -344,7 +524,7 @@ def _parse_resize(value: str) -> ResizeSpec:
         return int(text)
     except ValueError:
         raise argparse.ArgumentTypeError(
-            f"--resize expects N, H,W or 'native'; got {value!r}"
+            f"--resize expects N, H,W, 'native', 'icaps24' or 'icaps26'; got {value!r}"
         ) from None
 
 
@@ -362,6 +542,9 @@ def _backfill_cell_worker(
     regime: Optional[DegradationRegime] = None,
     out_root: Optional[Path] = None,
     staged_root: Optional[Path] = None,
+    row_tag: Optional[str] = None,
+    defer_evaluation: bool = False,
+    evaluate_pending: bool = False,
 ) -> Tuple[str, str]:
     """Process-pool entry point: resolve runners locally (no pickling of torch
     objects across processes) and backfill one cell.
@@ -386,7 +569,8 @@ def _backfill_cell_worker(
             Path(cell_str), Path(problem_dir_str), bench_name, baselines,
             planning_timeout=planning_timeout, learn_timeout=learn_timeout,
             force=force, dry_run=False, regime=regime, out_root=out_root,
-            staged_root=staged_root,
+            staged_root=staged_root, row_tag=row_tag,
+            defer_evaluation=defer_evaluation, evaluate_pending=evaluate_pending,
         )
         return cell_str, status
     except Exception as e:  # keep one failing cell from killing the whole run
@@ -435,6 +619,12 @@ def _runner_kwargs(args: argparse.Namespace) -> dict:
         kwargs["nolam_seed"] = args.nolam_seed
     if getattr(args, "nolam_log_space", None) is not None:
         kwargs["nolam_log_space"] = args.nolam_log_space
+    if getattr(args, "norm_cache_dir", None) is not None:
+        kwargs["norm_cache_dir"] = args.norm_cache_dir
+    if getattr(args, "snapshot_seconds", None) is not None:
+        kwargs["snapshot_seconds"] = args.snapshot_seconds
+    if getattr(args, "checkpoint_seconds", None) is not None:
+        kwargs["checkpoint_seconds"] = args.checkpoint_seconds
     if args.budget_mode is not None:
         kwargs["budget_mode"] = args.budget_mode
     elif args.ignore_budget:
@@ -463,6 +653,26 @@ def main() -> None:
     ap.add_argument("--planning-timeout", type=int, default=60)
     ap.add_argument("--learn-timeout", type=int, default=300,
                     help="Timeout passed to the baseline's learn() (seconds).")
+    ap.add_argument("--defer-evaluation", action="store_true",
+                    help="Learn and save the models, score nothing: the rows wait in "
+                         "the output cell's pending_rows.json (for a GPU job that "
+                         "should not hold its card during evaluation).")
+    ap.add_argument("--evaluate-pending", action="store_true",
+                    help="Learn nothing: score the rows an earlier --defer-evaluation "
+                         "run left in each output cell.")
+    ap.add_argument("--norm-cache-dir", type=Path, default=None,
+                    help="ICAPS-26 pixel arms: cache the corpus image statistic "
+                         "under this folder instead of beside the corpus.")
+    ap.add_argument("--checkpoint-seconds", type=float, default=None,
+                    help="ICAPS-26 pixel arms: save the run's state at most this often "
+                         "and resume from a saved state in the output cell.")
+    ap.add_argument("--snapshot-seconds", type=float, default=None,
+                    help="ICAPS-26 pixel arms: also score the model a run stopped at "
+                         "this many seconds would have emitted, as a second row "
+                         "tagged __to=<seconds> in place of --row-tag.")
+    ap.add_argument("--row-tag", default=None, metavar="TAG",
+                    help="Append __TAG to every row label of this run, e.g. "
+                         "budget=none for runs whose --learn-timeout is not binding.")
     ap.add_argument("--cells", default=None,
                     help="Only process cell dirs whose name contains this substring.")
     ap.add_argument("--force", action="store_true",
@@ -508,6 +718,20 @@ def main() -> None:
                          "initial state in the MILP, 'none' leaves it free. "
                          "With --goal-mode none as well the row is labelled "
                          "<arm>__gt=none. Default: the runner's own (init_only).")
+    ap.add_argument("--gt-setup", default=None,
+                    choices=[setup.value for setup in GtSetup] + [LEGACY_GT_SETUP],
+                    help="The GT setup the runners anchor under: which endpoint "
+                         "states their CV loss anchors and their MILP fixes. "
+                         "Row labels do not carry it. Default: the gt_setup in "
+                         "each experiment's run_params.json; an image experiment "
+                         "that records none is 'init', a simulated one is "
+                         "'legacy'. 'legacy' hands the runners no setup (the 24 "
+                         "pixel arm anchors the GT final state, the MILP arms "
+                         "fix both ends unless --goal-mode / "
+                         "--milp-gt-anchoring say otherwise). A setup cannot "
+                         "be combined with those two flags. Forwarded only to "
+                         "baselines that accept it; the ICAPS-26 arms are "
+                         "gated out of every setup but init_final.")
     ap.add_argument("--mip-time-limit", type=int, default=None,
                     help="ROSAME+MILP arms: seconds one MILP solve may take "
                          "(always also bounded by the fold's remaining learning "
@@ -575,12 +799,15 @@ def main() -> None:
                          "cuda when available, else cpu. A device that is not "
                          "available on this host fails at start-up.")
     ap.add_argument("--resize", type=_parse_resize, default=RESIZE_FROM_TABLE,
-                    metavar="N|H,W|native",
+                    metavar="N|H,W|native|icaps24|icaps26",
                     help="Override the per-domain image resize for the pixel "
                          "arms (ROSAME-I, ROSAME-I+MILP). 'N' resizes the "
                          "shorter edge to N and preserves aspect (upstream's "
                          "form); 'H,W' forces that size and distorts (note the "
-                         "order is height,width); 'native' skips the resize. "
+                         "order is height,width); 'native' skips the resize; "
+                         "'icaps24' / 'icaps26' prepare frames as that paper's "
+                         "code does (shorter edge 64 / a 64x64 square, resized "
+                         "on the [0,1] tensor). "
                          "Omit to use the per-domain table. Whenever the "
                          "effective value differs from the default, the row "
                          "name carries a suffix (e.g. ROSAME-I_24__res=64x64) so "
@@ -623,7 +850,7 @@ def main() -> None:
     # *_fixed); --data-dir, when given, overrides this for every experiment. The
     # problem_dir is then resolved from it so the problem PDDLs match the cells'
     # predicate dialect.
-    tasks: List[Tuple[str, Path, Path, Optional[DegradationRegime]]] = []
+    tasks: List[Tuple[str, Path, Path, Optional[DegradationRegime], Optional[GtSetup]]] = []
     for exp_dir in args.experiment_dir:
         exp_dir = exp_dir.resolve()
         testing = exp_dir / "testing"
@@ -648,11 +875,19 @@ def main() -> None:
 
         problem_dir = resolve_problem_dir(exp_dir, data_dir)
         regime = _experiment_regime(exp_dir, data_dir)
+        gt_setup = experiment_gt_setup(read_run_params(exp_dir), args.gt_setup)
+        if gt_setup is not None and explicit_endpoint_flags(args):
+            raise SystemExit(
+                f"{exp_dir.name}: gt_setup '{gt_setup.value}' decides the endpoint states; "
+                f"drop {' / '.join(explicit_endpoint_flags(args))} or pass "
+                f"--gt-setup {LEGACY_GT_SETUP}"
+            )
         dialect_note = "" if problem_dir == data_dir else f", problems from {problem_dir.name}/"
         regime_note = f", {regime.describe()}" if regime is not None else ""
+        setup_note = f", gt_setup={LEGACY_GT_SETUP if gt_setup is None else gt_setup.value}"
         print(f"[{bench_name}] {exp_dir.name}: {len(cells)} cells "
-              f"(data_dir from {src}: {data_dir}{dialect_note}{regime_note})")
-        tasks.extend((bench_name, cell, problem_dir, regime) for cell in cells)
+              f"(data_dir from {src}: {data_dir}{dialect_note}{regime_note}{setup_note})")
+        tasks.extend((bench_name, cell, problem_dir, regime, gt_setup) for cell in cells)
 
     if not tasks:
         print("Nothing to do.")
@@ -661,18 +896,21 @@ def main() -> None:
     workers = 1 if args.dry_run else min(args.workers, len(tasks))
 
     if workers == 1:
-        # Sequential — identical to the original behavior.
-        baselines = resolve_baselines(
-            args.baselines, train_per_trajectory=args.train_per_trajectory,
-            resize=args.resize, **_runner_kwargs(args),
-        )
-        for bench_name, cell, problem_dir, regime in tasks:
+        # Sequential; the runners are built once per GT setup among the experiments.
+        runners_by_setup: dict = {}
+        for bench_name, cell, problem_dir, regime, gt_setup in tasks:
+            if gt_setup not in runners_by_setup:
+                runners_by_setup[gt_setup] = resolve_baselines(
+                    args.baselines, train_per_trajectory=args.train_per_trajectory,
+                    resize=args.resize, **with_gt_setup(_runner_kwargs(args), gt_setup),
+                )
             backfill_cell(
-                cell, problem_dir, bench_name, baselines,
+                cell, problem_dir, bench_name, runners_by_setup[gt_setup],
                 planning_timeout=args.planning_timeout,
                 learn_timeout=args.learn_timeout,
                 force=args.force, dry_run=args.dry_run, regime=regime,
-                out_root=out_root, staged_root=staged_root,
+                out_root=out_root, staged_root=staged_root, row_tag=args.row_tag,
+                defer_evaluation=args.defer_evaluation, evaluate_pending=args.evaluate_pending,
             )
         return
 
@@ -686,10 +924,12 @@ def main() -> None:
                 _backfill_cell_worker,
                 str(cell), str(problem_dir), bench_name, args.baselines,
                 args.planning_timeout, args.learn_timeout, args.force,
-                args.train_per_trajectory, args.resize, _runner_kwargs(args),
-                regime, out_root, staged_root,
+                args.train_per_trajectory, args.resize,
+                with_gt_setup(_runner_kwargs(args), gt_setup),
+                regime, out_root, staged_root, args.row_tag,
+                args.defer_evaluation, args.evaluate_pending,
             ): cell
-            for bench_name, cell, problem_dir, regime in tasks
+            for bench_name, cell, problem_dir, regime, gt_setup in tasks
         }
         for i, future in enumerate(as_completed(futures), start=1):
             try:

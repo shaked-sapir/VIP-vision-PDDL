@@ -51,3 +51,26 @@ class TestReadJsonOrNone:
         p = tmp_path / "x.json"
         write_json_atomic(p, {"a": 1})
         assert read_json_or_none(p) == {"a": 1}
+
+
+class TestTempNames:
+    def test_two_writers_sharing_pid_and_thread_use_different_temp_files(self, tmp_path, monkeypatch):
+        """Processes on two hosts can share a pid and a thread id."""
+        import os
+        import threading
+
+        from src.utils import atomic_json
+
+        used = []
+        real_replace = os.replace
+        monkeypatch.setattr(os, "getpid", lambda: 4242)
+        monkeypatch.setattr(threading, "get_ident", lambda: 7)
+        monkeypatch.setattr(
+            atomic_json.os, "replace", lambda src, dst: (used.append(str(src)), real_replace(src, dst)))
+
+        write_json_atomic(tmp_path / "x.json", {"v": 1})
+        write_json_atomic(tmp_path / "x.json", {"v": 2})
+
+        assert len(set(used)) == 2
+        assert read_json_or_none(tmp_path / "x.json") == {"v": 2}
+        assert [p.name for p in tmp_path.iterdir()] == ["x.json"]

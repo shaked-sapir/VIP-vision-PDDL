@@ -11,9 +11,10 @@ from src.utils.pddl_trajectory import parse_trajectory_with_declared_types
 
 
 def save_masking_info(experiment_path: Path, problem_name: str, trajectory_masking_info: list[set[GroundedPredicate]]) -> None:
+    """Write one line per state: its masked predicates, in sorted order."""
     with open(experiment_path / f'{problem_name}.masking_info', 'w') as f:
         for state_masking in trajectory_masking_info:
-            predicates_str = ', '.join([str(pred) for pred in state_masking])
+            predicates_str = ', '.join(sorted(str(pred) for pred in state_masking))
             f.write(f"{predicates_str}\n")
 
 

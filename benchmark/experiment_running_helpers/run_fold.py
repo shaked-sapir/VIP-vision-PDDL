@@ -368,6 +368,33 @@ def run_cdps_phase(
         )
 
 
+def select_training_pool(
+    train_problem_dirs: List[Path],
+    fold: int,
+    num_trajectories: int,
+    trajectory_seed: Optional[int] = None,
+) -> List[Path]:
+    """The fold's training problems in the order a cell takes its prefix from.
+
+    Args:
+        train_problem_dirs: The fold's training pool, as ``cv_split`` orders it.
+        fold: 0-based fold number; seeds the order as ``42 + fold`` when no
+            ``trajectory_seed`` is given.
+        num_trajectories: Sample size under an explicit ``trajectory_seed``.
+        trajectory_seed: An explicit seed; the sample is then exactly
+            ``num_trajectories`` problems rather than the whole pool.
+
+    Returns:
+        The whole pool in seeded order, or the seeded sample.
+    """
+    random.seed(trajectory_seed if trajectory_seed is not None else 42 + fold)
+    if trajectory_seed is not None:
+        return random.sample(
+            train_problem_dirs, min(num_trajectories, len(train_problem_dirs))
+        )
+    return random.sample(train_problem_dirs, len(train_problem_dirs))
+
+
 def cv_split(
     n_problems: int,
     fold: int,
@@ -448,6 +475,7 @@ def run_single_fold(
     pisam_milp_configs: Optional[List[PisamMilpConfig]] = None,
     frame_axiom_mode: str = "after_gt_only",
     events_tracing: bool = False,
+    test_states_rule: Optional[str] = None,
 ) -> List[dict]:
     """
     Run a single fold experiment with specified number of trajectories and GT rate.
@@ -502,6 +530,8 @@ def run_single_fold(
             arm cannot tell apart.
         frame_axiom_mode: Frame-axiom propagation mode used when preparing the
             anchored variant's trajectories (default "after_gt_only").
+        test_states_rule: The S_test rule (``TestStatesRule`` value) used when
+            the fold's test states are not on disk yet; ``None`` is the default rule.
 
     Returns:
         List of result dicts: the baseline rows plus the CDPS row(s) (when run).
@@ -562,14 +592,9 @@ def run_single_fold(
                 f"num_trajectories or generate a larger corpus."
             )
 
-        random.seed(trajectory_seed if trajectory_seed is not None else 42 + fold)
-        if trajectory_seed is not None:
-            selected_pool = random.sample(
-                train_problem_dirs,
-                min(num_trajectories, len(train_problem_dirs)),
-            )
-        else:
-            selected_pool = random.sample(train_problem_dirs, min(n_train, len(train_problem_dirs)))
+        selected_pool = select_training_pool(
+            train_problem_dirs, fold, num_trajectories, trajectory_seed
+        )
 
         # Prepare observations via the data source (file-based or simulated)
         prepared_trajectories, pre_built_observations, gt_source_indices = \
@@ -617,6 +642,7 @@ def run_single_fold(
             test_problem_paths=test_problem_paths,
             output_dir=test_states_dir,
             seed=42 + fold,
+            rule=test_states_rule,
         )
         test_states_path_str = str(test_states_path)
         print(f"  [S_TEST] Test states ready at {test_states_path.name}")
@@ -624,8 +650,8 @@ def run_single_fold(
         # Save fold metadata with test problem names
         save_fold_metadata(fold_work_dir, prepared_trajectories, fold, num_trajectories, gt_rate, test_problem_paths)
 
-        # An image fold carries no nominal mask/noise rate; measure the realised
-        # one against the corpus GT and record it beside the fold's metadata.
+        # Measure the fold's realised mask/noise rate against the corpus GT (an
+        # image fold has no nominal one) and record it beside the fold's metadata.
         if data_source.gt_lookup is not None:
             record_fold_corruption(
                 fold_work_dir, prepared_trajectories, domain_ref_path,

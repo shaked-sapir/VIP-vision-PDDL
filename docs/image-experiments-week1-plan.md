@@ -558,3 +558,80 @@ Open for the budget decision: 300 s cuts the 26 MILP arm to a fifth of its
 paper schedule and it still recovers blocksworld exactly on the small folds;
 600 s completes the DL-only schedule; the paper-recipe control (3.2a) needs
 about 1500 s per cell for the MILP arm on this domain.
+
+### 5.3 Three models under three example protocols, 2026-11-10/11 (A3 + A5 input)
+
+Same frames as §5 (five problems per domain, 331 frames in all). Models:
+gpt-5.2 (no reasoning), `Qwen/Qwen3.8-27B-FP8` on one rtx_6000 48 GB with
+thinking off (`enable_thinking: false`, vendor block `vllm`) and with thinking
+on (`reasoning_effort: medium`, vendor block `vllm_think`). Yarin's model is
+Qwen3.8-27B; the 8B run of §5 was the wrong model and stays only as a floor.
+Protocols: **P1** facts-only example, the problem's own frame 0; **P2** scored
+example (§5.1), own frame 0; **P3** scored example from the held-out
+`example_dir`, frame 0 classified (the A1 protocol, `__fs=shared`). Cells are
+mask rate / flip rate; flip is over unmasked atoms.
+
+| domain | protocol | gpt-5.2 | Qwen3.8 thinking off | Qwen3.8 thinking on |
+|---|---|---|---|---|
+| blocksworld | P1 | 0.007 / 0.012 | 0.093 / 0.011 | 0.001 / 0.0005 |
+| blocksworld | P2 | 0.000 / 0.007 | 0.120 / 0.003 | not run |
+| blocksworld | P3 | 0.001 / 0.003 | 0.010 / 0.006 | 0.000 / 0.003 |
+| depot | P1 | 0.000 / 0.016 | 0.105 / 0.024 | 0.000 / 0.021 |
+| depot | P2 | 0.000 / 0.015 | 0.000 / 0.032 | not run |
+| depot | P3 | 0.000 / 0.018 | 0.000 / 0.036 | 0.000 / 0.021 |
+| gripper | P1 | 0.049 / 0.040 | 0.075 / 0.021 | 0.094 / 0.000 |
+| gripper | P2 | 0.053 / 0.041 | 0.000 / 0.076 | not run |
+| gripper | P3 | 0.034 / 0.054 | 0.000 / 0.046 | 0.000 / 0.000 |
+| hanoi | P1 | 0.162 / 0.020 | 0.342 / 0.036 | 0.331 / 0.017 |
+| hanoi | P2 | 0.043 / 0.058 | 0.018 / 0.126 | not run |
+| hanoi | P3 | 0.052 / 0.060 | 0.026 / 0.108 | 0.006 / 0.043 |
+| npuzzle | P1 | 0.050 / 0.002 | 0.645 / 0.0002 | 0.511 / 0.000 |
+| npuzzle | P2 | 0.001 / 0.003 | 0.097 / 0.024 | not run |
+| npuzzle | P3 | 0.002 / 0.006 | 0.226 / 0.038 | 0.000 / 0.000 |
+
+Seconds per frame under P3, one call in flight per domain task and the five
+tasks sharing one GPU for Qwen: gpt-5.2 3.6 / 8.2 / 4.6 / 6.1 / 27.0;
+thinking off 9.5 / 25.2 / 15.5 / 20.7 / 143; thinking on 28.1 / 72.9 / 41.6 /
+79.7 / 131 (blocksworld / depot / gripper / hanoi / npuzzle).
+
+What the numbers say:
+
+- **Thinking-on Qwen3.8-27B under P3 is the most accurate arm**: at or below
+  gpt-5.2's flip rate on every domain, no masking to speak of, and exact on
+  gripper and npuzzle. It costs 5 to 13 times gpt-5.2's time per frame on one
+  shared 48 GB card.
+- **Thinking-off Qwen3.8-27B is close to gpt-5.2 on blocksworld, depot and
+  gripper**, flips about twice as often on depot and hanoi, and still masks
+  23 % of npuzzle under P3 with no format warning in the log; its npuzzle time
+  (143 s/frame against 26 under P1) was not investigated.
+- **The scored example trades masks for flips on hanoi.** P1 to P3: gpt-5.2
+  0.162 / 0.020 to 0.052 / 0.060; thinking off 0.342 / 0.036 to 0.026 / 0.108;
+  thinking on 0.331 / 0.017 to 0.006 / 0.043. The scored example carries only
+  `: 2` and `: 0` lines, never `: 1`. For NPI-SAM a mask is ignorable and a
+  flip is noise to repair, so on hanoi P3 is the harder input even though its
+  mask rate is lower. Elsewhere the scored example removes masking at no or
+  small flip cost.
+- **The shared example mostly matches the own-frame-0 example** (P2 vs P3) for
+  gpt-5.2; for thinking-off Qwen it fixes blocksworld masking (0.120 to 0.010)
+  and worsens npuzzle masking (0.097 to 0.226).
+
+Operations, for whoever reruns this:
+
+- Main-partition GPU jobs are preemptible: the thinking-off server was
+  preempted at 22:52 on 2026-11-10 and requeued on another node; seven
+  problems died with connection errors and were rerun. `precheck.sbatch`
+  re-reads the endpoint file on every poll for that reason.
+- Re-syncing `~/projects/VIP-image` while pre-check jobs are queued breaks the
+  ones that start afterwards: the 23:13 sync of the render-pipeline merge
+  removed helpers `benchmark/vlm_precheck.py` imported, and the thinking-on P3
+  array failed at import. It was rerun from `~/projects/VIP-precheck-frozen`
+  (the pre-merge code, commit 94b264772 for the overwritten files).
+- `benchmark/vlm_precheck.py` is ported to the merged generator: every domain
+  is a problem folder of frames plus GT, outputs land in
+  `training/image_trajectories/`. The gym-domain frames are restaged in the
+  eval schema, byte-identical images, under
+  `benchmark/data/<d>/precheck_frames__seed7/training/image_trajectories/`.
+  The port reproduces the pre-merge numbers on depot problem0 exactly and on
+  hanoi problem0 to 3 flips in 630 atoms.
+- All summaries: `benchmark/data/<domain>/precheck*__model=*/precheck_summary.json`
+  on the cluster, in both checkouts.

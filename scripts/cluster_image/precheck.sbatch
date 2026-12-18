@@ -28,7 +28,7 @@ DOMAIN="${DOMAINS[$SLURM_ARRAY_TASK_ID]}"
 VENDOR="${VIP_VENDOR:?set VIP_VENDOR=openai|vllm}"
 case "${DOMAIN}" in
   depot|gripper) FRAMES="src/domains/${DOMAIN}/problems" ;;
-  *) FRAMES="benchmark/data/${DOMAIN}/precheck_frames__seed7/training/trajectories" ;;
+  *) FRAMES="benchmark/data/${DOMAIN}/precheck_frames__seed7/training/image_trajectories" ;;
 esac
 
 # VIP_VLM_JOB=<serve_vlm job id>: read the serving node from that job's endpoint

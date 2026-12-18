@@ -2,13 +2,17 @@ import json
 import re
 from abc import abstractmethod, ABC
 from pathlib import Path
-from typing import Dict, Callable
+from typing import Any, Callable, Dict
 
 from src.fluent_classification.base_fluent_classifier import FluentClassifier, PredicateTruthValue
 from src.fluent_classification.image_llm_backend_protocol import ImageLLMBackend
+from src.utils.file_hash import file_sha256
 from src.utils.prompt_cache import prompt_cache_key
 from src.utils.pddl import multi_replace_predicate, translate_pddlgym_state_to_image_predicates
 
+
+#: The score a stored example fact may already end with.
+_STORED_SCORE = re.compile(r"\s*:\s*[0-2]$")
 
 class LLMFluentClassifier(FluentClassifier, ABC):
     system_prompt: str
@@ -164,12 +168,13 @@ class LLMFluentClassifier(FluentClassifier, ABC):
         An example is stored as the true facts of its frame; the model is asked
         for ``<predicate>: <score>`` over every grounded predicate, so the turn it
         sees scores the true facts 2 and every other predicate of the universe 0.
-        A fact outside the universe is kept, scored 2.
+        A fact outside the universe is kept, scored 2. A stored fact that
+        already carries a score (``<predicate>: 2``) is read as its predicate.
         """
         universe = sorted(self._generate_all_possible_predicates())
         rendered = []
         for image, facts in examples:
-            true_facts = set(facts)
+            true_facts = {_STORED_SCORE.sub("", fact) for fact in facts}
             lines = [f"{p}: {2 if p in true_facts else 0}" for p in universe]
             lines += [f"{p}: 2" for p in sorted(true_facts.difference(universe))]
             rendered.append((image, lines))
@@ -220,6 +225,36 @@ class LLMFluentClassifier(FluentClassifier, ABC):
             }
         )
 
+        return self._truth_values(predicates_with_rel_judgement)
+
+    def unobserved(self) -> Dict[str, PredicateTruthValue]:
+        """Every predicate of the universe as ``UNCERTAIN``: the state of a frame not classified."""
+        return self._truth_values({})
+
+    def cache_identity(self) -> Dict[str, Any]:
+        """Everything besides the image that determines what ``classify`` returns."""
+        return {
+            "classifier": f"{type(self).__module__}.{type(self).__qualname__}",
+            "model": getattr(self.backend, "model", None),
+            "request_extras": getattr(self.backend, "request_extras", None) or {},
+            "temperature": self.temperature,
+            "system_prompt": self.system_prompt,
+            "user_instruction": self.user_instruction,
+            "result_regex": self.result_regex,
+            "examples": [
+                {"image_sha256": file_sha256(image), "answer": answer}
+                for image, answer in self._scored_examples(self.fewshot_examples)
+            ],
+            "type_to_objects": {
+                object_type: sorted(names) for object_type, names in (self.type_to_objects or {}).items()
+            },
+            "universe": sorted(self._generate_all_possible_predicates()),
+            "object_names": dict(self.imaged_obj_to_gym_obj_name),
+            "uncertainty_label": self.uncertainty_label,
+        }
+
+    def _truth_values(self, predicates_with_rel_judgement: Dict[str, int]) -> Dict[str, PredicateTruthValue]:
+        """Relevance scores over the whole universe as truth values, in problem object names."""
         all_possible_predicates = self._generate_all_possible_predicates()
         predicates_with_rel_judgement_with_unk = self.fill_missing_predicates_with_uncertainty(
             predicates_with_rel_judgement, all_possible_predicates, self.uncertainty_label)
