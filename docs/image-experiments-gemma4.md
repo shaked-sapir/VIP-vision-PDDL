@@ -317,3 +317,27 @@ tokens, `seed: 7` in the request (vendor block
 the account's queue. If npuzzle's calls finish, this is 12B's setting for the
 small and large corpora; E4B keeps temperature 0 and the default image size,
 the setting its small corpora were classified with.
+
+## 7. GLM-4.1V-9B-Thinking (2026-12-18)
+
+- The user's first job (25557942, submitted 2026-12-14 from `VIP-gemma4`,
+  constraint `rtx_4090|rtx_3090|rtx_6000`) landed on an RTX 3090: 19.3 GB of
+  weights left 0.3 GB of KV cache, below the 0.62 GB one 16,384-token request
+  needs, and vLLM refused to start. The job reads COMPLETED because the script
+  exits 0. It also used the Gemma reasoning parser and named no client work, so
+  no frame was classified. The Kimi-VL job (25557943) was cancelled before it ran.
+- Resubmitted as server 25644193 on `rtx_6000|l40s`, 24 h, context 32,768,
+  reasoning parser `glm45` (`serve_gemma4.sbatch` now reads `VIP_VLM_REASONING`),
+  vendor block `vllm_glm41v_think` (temperature 0). Work inside the job
+  (`vlm_precheck_then_small.sh`): the 331-frame pre-check (8 calls in flight per
+  domain), then the five small corpora staged from the Qwen ones and classified
+  with the per-image cache and the init+final endpoint frames unclassified, as
+  Qwen's were. Then per domain a freeze job (`frz-glm-<d>`, afterany on the
+  server) and the four VLM arms (`sym-glm-<d>`, 5 folds): blocksworld 25644194 /
+  95, hanoi 96 / 97, npuzzle 98 / 99, depot 25644200 / 01, gripper 02 / 03.
+  Run config `benchmark/run_config_small_image_glm41v.yaml`. Queued at nice 8,
+  behind the 64x64 image runs.
+- Note: the Gemma 4-E4B small corpora were classified without the cache and
+  with the endpoint frames classified (no `image_inference` block in the
+  folder's config). The arms are unaffected (fold preparation writes the GT
+  endpoint states) and the rates count interior frames only.

@@ -123,20 +123,21 @@ for ph in orig[0].placeholders:
 
 # ---------------------------------------------------------------- new slides
 # R. rates on the training frames
-s_rates = new_slide("qwen, thinking on: flip/mask rates on training data")
-table(s_rates, 0.25, 0.95, 6.4, [
-    ["Domain", "pre-check (331 frames)\nmask % / flip %", "small corpus\ntraining frames, flip %", "large corpus\ntraining frames, flip %"],
-    ["blocksworld", "0.0 / 0.3", "0.13", "0.48"],
-    ["depot", "0.0 / 2.1", "2.78", "3.30"],
-    ["gripper", "0.00 / 0.00", "0.00", "0.02"],
-    ["hanoi", "0.6 / 4.3", "0.82", "0.91"],
-    ["npuzzle", "0.0 / 0.0", "0.15", "0.01"],
-], [1.3, 1.7, 1.7, 1.7], size=11, row_h=0.33)
-text(s_rates, 0.25, 3.25, 9.4, 1.9, [
-    "no masking; 0-3.3% of atoms flipped on the training frames (endpoint frames are GT, not classified)",
-    "depot is the worst: its clear predicate (15.5% of clear atoms flipped on the large corpus)",
-    "each distinct image is classified once (cached)",
-], size=15)
+s_rates = new_slide("qwen, thinking on: mask/flip rates on the training data")
+table(s_rates, 0.2, 0.8, 9.6, [
+    ["domain", "small corpus\n(10 problems)\nmask % / flip %", "small: worst predicate\n(flip %)", "large corpus\n(2,500 problems)\nmask % / flip %", "large: worst predicate\n(flip %; false pos. / false neg.)"],
+    ["blocksworld", "0.00 / 0.13", "on 0.2", "0.014 / 0.48", "on 0.78 (23 / 5,143)"],
+    ["depot", "0.00 / 2.78", "clear 8.5", "0.00 / 3.30", "clear 15.46 (14,906 / 43,193)"],
+    ["gripper", "0.00 / 0.00", "none", "0.00 / 0.024", "free 0.077 (28 / 28)"],
+    ["hanoi", "0.00 / 0.82", "clear-disc 2.4", "0.00 / 0.91", "smaller-disc 1.79 (4,998 / 4,998)"],
+    ["npuzzle", "0.00 / 0.15", "neighbor 0.3", "0.006 / 0.005", "neighbor 0.007 (22 / 155)"],
+], [1.25, 1.95, 1.75, 1.95, 2.7], size=11, row_h=0.32)
+note(s_rates, 0.21, 3.4, 9.6, "interior frames only (the init and final frames are GT and not classified); large corpus: 26,425-37,579 interior frames per domain, 1.0-5.3 M atoms", size=10)
+text(s_rates, 0.21, 3.8, 9.6, 1.7, [
+    "almost no masking; flips 0-3.3%, larger on the large corpus in blocksworld and depot",
+    "depot: 34% of true clear facts read false on the large corpus (the small corpus had almost only false positives)",
+    "one answer per distinct image, so an error repeats in every frame that shows it (hanoi: 20,000 flipped atoms from 81 answers)",
+], size=13)
 
 # A. PI-SAM effect rule
 s_a = new_slide("pi-sam: one transition makes a fluent an effect")
