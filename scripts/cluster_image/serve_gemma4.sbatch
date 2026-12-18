@@ -19,6 +19,7 @@
 ###   VIP_VLM_EXTRA    extra `vllm serve` arguments
 ###   VIP_VLM_IDLE_MIN minutes without a request before the job ends (default 30)
 ###   VIP_VLM_WAIT_FIRST_MIN minutes the server waits for its first request (default 90)
+###   VIP_VLM_REASONING  vLLM reasoning parser (default gemma4; glm45 for GLM-4.1V)
 ###   VIP_VLM_WORK     a script the job runs once the server answers (argument: the port);
 ###                    client work started this way needs no CPU-queue slot
 ### A file logs/vlm_hold-<jobid> touched within the idle window counts as activity.
@@ -69,7 +70,7 @@ vllm serve "${SERVE_FROM}" \
   --gpu-memory-utilization "${VIP_VLM_GPUUTIL:-0.92}" \
   --limit-mm-per-prompt '{"image": 4, "audio": 0}' \
   --enable-prefix-caching \
-  --reasoning-parser gemma4 \
+  --reasoning-parser "${VIP_VLM_REASONING:-gemma4}" \
   --max-num-seqs "${VIP_VLM_MAXSEQS:-32}" \
   ${VIP_VLM_EXTRA:-} &
 SERVER_PID=$!
