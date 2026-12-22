@@ -1,13 +1,13 @@
 #!/bin/bash
 ### Work run inside a VLM serving job (serve_gemma4.sbatch, VIP_VLM_WORK=<this file>):
-### the pre-check phases (gemma4_precheck_phases.sh, VIP_PHASES), then the five
+### the pre-check phases (gemma4_precheck_phases.sh, VIP_PHASES; none when unset), then the five
 ### small corpora staged from the Qwen ones and classified.
 ### Argument: the server's port. VIP_SMALL_VENDOR = config.yaml vendor block,
 ### VIP_SMALL_TAG = model tag in the corpus name (small10__vlm=<tag>__...).
 set -uo pipefail
 cd "${SLURM_SUBMIT_DIR}"
 PORT="${1:?port}"
-bash scripts/cluster_image/gemma4_precheck_phases.sh "${PORT}"
+if [ -n "${VIP_PHASES:-}" ]; then bash scripts/cluster_image/gemma4_precheck_phases.sh "${PORT}"; fi
 module load anaconda
 source activate "${VIP_ENV:-vip_venv11}"
 export VIP_LLM_BASE_URL="http://localhost:${PORT}/v1"
