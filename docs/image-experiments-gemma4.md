@@ -341,3 +341,19 @@ the setting its small corpora were classified with.
   with the endpoint frames classified (no `image_inference` block in the
   folder's config). The arms are unaffected (fold preparation writes the GT
   endpoint states) and the rates count interior frames only.
+
+**GLM failure and rerun (2026-12-22).** Server 25644193 ran on 2026-12-21
+(07:37, 2 h 16 min) but classified nothing: the two GLM vendor blocks in the
+cluster's `config.yaml` had no `api_key` field, which
+`ImageLLMBackendFactory.create` requires even for a local vLLM server, so every
+call raised `Missing configuration key for vendor 'vllm_glm41v_think'`. The
+pre-check ended in 13 s and the small corpora in 45 s, all 50 problems failed,
+`infer_image_subset` still exited 0, and all five freeze jobs (25644194-202,
+even ids) failed on missing trajectories; the arm arrays never ran. Mine: the
+block was not checked against the factory before submitting. Fixed: `api_key`
+added to both GLM blocks from the Gemma block (backup
+`config.yaml.before_glm_api_key`), the backend created on the login node for
+both model types; `vlm_precheck_then_small.sh` now records a domain with
+unclassified problems (commit `4302152c9`). Resubmitted: server 25783827, freeze
+25783828 / 30 / 32 / 34 / 36 and arms 25783829 / 31 / 33 / 35 / 37 (blocksworld,
+hanoi, npuzzle, depot, gripper).
