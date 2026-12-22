@@ -27,6 +27,12 @@ for D in blocksworld hanoi npuzzle depot gripper; do
       --inference-workers 12 --problem-workers 1 \
       --classification-cache on --skip-gt-frames init_final
     echo "=== $(date '+%F %T') classify ${D} exit=$?"
+    DONE=$(find "${T}/training/image_trajectories" -name "*.masking_info" | wc -l)
+    ALL=$(find "${T}/training/image_trajectories" -mindepth 1 -maxdepth 1 -type d | wc -l)
+    if [ "${DONE}" -lt "${ALL}" ]; then
+      echo "ERROR: ${D}: ${DONE} of ${ALL} problems classified" >&2
+      echo "##### small corpora ${TAG} ${D} FAILED: ${DONE} of ${ALL}" >> "logs/vlm_work_status-${SLURM_JOB_ID}.txt"
+    fi
     python -m benchmark.infer_image_subset --domain "${D}" --data-dir "${T}" --summary
     python -m benchmark.image_interior_rates --domain "${D}" --data-dir "${T}"
   ) > "logs/small-${TAG}-${D}.out" 2>&1 &
