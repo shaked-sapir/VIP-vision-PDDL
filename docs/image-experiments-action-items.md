@@ -295,6 +295,10 @@ are unreliable.
 
 ## Log
 
+- **2026-12-22** GLM-4.1V and Gemma 4-12B queued on the small and large corpora
+  (classification, folds, the four VLM arms), behind the 64x64 npuzzle runs.
+  GLM's first run classified nothing (config block without `api_key`; fixed).
+  `docs/image-experiments-gemma4.md` sections 7-8.
 - **2026-12-14** Gemma work taken over by the coordinator (session K stopped at
   its usage limit). 12B's unfinished thinking is a self-checking loop at
   temperature 0; with the card's sampling and 1,120 image tokens it is as clean

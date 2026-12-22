@@ -357,3 +357,31 @@ both model types; `vlm_precheck_then_small.sh` now records a domain with
 unclassified problems (commit `4302152c9`). Resubmitted: server 25783827, freeze
 25783828 / 30 / 32 / 34 / 36 and arms 25783829 / 31 / 33 / 35 / 37 (blocksworld,
 hanoi, npuzzle, depot, gripper).
+
+## 8. GLM-4.1V and Gemma 4-12B on the small and large corpora (submitted 2026-12-22)
+
+User's request: both models on the small and the large corpora, every domain,
+after the 64x64 npuzzle runs. What existed: GLM had nothing classified;
+Gemma 4-12B had a temperature-0 small corpus partly classified on 2026-12-11
+(`small10__vlm=gemma-4-12b`: blocksworld 10/10, gripper 5, depot 1, npuzzle 1,
+hanoi 0), at the setting whose thinking loops, so it is left as it is and not
+reused. Gemma 4-12B runs at the card's sampling, 1,120 image tokens, seed 7,
+context 32,768 (block `vllm_gemma4_12b_think_sampled_v1120_seed7`, tag
+`gemma-4-12b-sampled`); GLM at temperature 0, context 32,768, parser `glm45`.
+Commit `79426dfde`. All servers at nice 8, behind the 64x64 npuzzle packs.
+
+| Chain | Folder | Server | Then |
+|---|---|---|---|
+| Gemma 4-12B confirmation pre-check | VIP-gemma4 | 25558240 (queued 2026-12-14) | |
+| Gemma 4-12B small | VIP-gemma4 | 25783987 (after 25558240) | freeze 25783988/90/92/94/96, arms 25783989/91/93/95/97 |
+| GLM small | VIP-gemma4 | 25783827 | freeze 25783828-36 (even), arms 25783829-37 (odd) |
+| GLM large | VIP-large-vlm | 25783998 (after 25783827) | per domain: freeze, test-state copy, arms (sizes 10-500 at 8 GB, size 2,000 at 12 GB): 25783999-25784018 |
+| Gemma 4-12B large | VIP-large-vlm | 25784019 (after 25783987) | same: 25784020-25784039 |
+
+`VIP-large-vlm` is a fresh folder (commit `79426dfde`) with `VIP-gemma4`'s
+config and gripper's `example_dir` set to `example_large_corpus`, as Qwen's
+large run had. `vlm_large_corpora.sh` stages the five large corpora from
+`../VIP-large-img` (Qwen's) and classifies each distinct interior image once
+(warm pass, 8 in flight per domain), then writes every problem's inferred files
+from the cache and the interior rates. Rough GPU time per model: small corpora
+1-2 h; large corpora tens of hours (npuzzle's 14,198 distinct images dominate).
