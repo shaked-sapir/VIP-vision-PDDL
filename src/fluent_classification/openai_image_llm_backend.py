@@ -7,6 +7,7 @@ from pathlib import Path
 from openai import OpenAI
 from typing import Dict, List
 
+from src.fluent_classification.answer_normalization import AnswerFormat
 from src.fluent_classification.image_llm_backend_protocol import ImageLLMBackend
 from src.utils.visualize import encode_image_to_base64
 
@@ -29,6 +30,7 @@ class OpenAIImageLLMBackend(ImageLLMBackend, ABC):
         base_url: str | None = None,
         request_extras: dict | None = None,
         example_message_format: ExampleMessageFormat | str = ExampleMessageFormat.PARTS,
+        answer_format: AnswerFormat | str = AnswerFormat.STRICT,
     ) -> None:
         """
         Args:
@@ -39,12 +41,15 @@ class OpenAIImageLLMBackend(ImageLLMBackend, ABC):
                 as vLLM's ``chat_template_kwargs`` or ``reasoning_effort``.
             example_message_format: ``text`` sends the system prompt and each
                 example answer as a plain string (images stay content parts).
+            answer_format: ``tolerant`` has the classifier repair the spelling of
+                this model's answers before reading them.
         """
         self.client = OpenAI(api_key=api_key, base_url=base_url)
         self.model = model
         self.temperature = temperature
         self.request_extras = dict(request_extras or {})
         self.example_message_format = ExampleMessageFormat(example_message_format)
+        self.answer_format = AnswerFormat(answer_format)
         self.prompt_tokens_total = 0
         self.prompt_tokens_cached = 0
         self.completion_tokens_total = 0

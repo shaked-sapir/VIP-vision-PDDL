@@ -19,7 +19,7 @@ from typing import Any, Callable
 from benchmark import vlm_precheck
 from src.fluent_classification.openai_image_llm_backend import OpenAIImageLLMBackend
 
-TAIL_CHARS = 400
+TAIL_CHARS = int(os.environ.get("VIP_RAW_TAIL_CHARS", "400"))
 _LOCK = threading.Lock()
 
 

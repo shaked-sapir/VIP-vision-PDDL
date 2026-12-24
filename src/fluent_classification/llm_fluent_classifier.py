@@ -4,6 +4,7 @@ from abc import abstractmethod, ABC
 from pathlib import Path
 from typing import Any, Callable, Dict
 
+from src.fluent_classification.answer_normalization import AnswerFormat, normalize_answer
 from src.fluent_classification.base_fluent_classifier import FluentClassifier, PredicateTruthValue
 from src.fluent_classification.image_llm_backend_protocol import ImageLLMBackend
 from src.utils.file_hash import file_sha256
@@ -146,6 +147,8 @@ class LLMFluentClassifier(FluentClassifier, ABC):
                 ),
             )
 
+            if self._answer_format() is AnswerFormat.TOLERANT:
+                text = normalize_answer(text)
             facts = re.findall(self.result_regex, text)
 
             if facts:
@@ -159,6 +162,10 @@ class LLMFluentClassifier(FluentClassifier, ABC):
                     print(f"  ⚠️  Warning: LLM did not return facts in expected format after {max_retries} attempts for image {str(image_path).split('/')[-1]}; last reply: {excerpt!r}")
 
         return {self.llm_result_parse_func(f) for f in facts}
+
+    def _answer_format(self) -> AnswerFormat:
+        """The backend's answer format; ``STRICT`` for a backend that names none."""
+        return AnswerFormat(getattr(self.backend, "answer_format", None) or AnswerFormat.STRICT)
 
     def _scored_examples(
             self, examples: list[tuple[Path | str, list[str]]]
@@ -255,6 +262,8 @@ class LLMFluentClassifier(FluentClassifier, ABC):
         message_format = getattr(getattr(self.backend, "example_message_format", None), "value", "parts")
         if message_format != "parts":
             identity["example_message_format"] = message_format
+        if self._answer_format() is not AnswerFormat.STRICT:
+            identity["answer_format"] = self._answer_format().value
         return identity
 
     def _truth_values(self, predicates_with_rel_judgement: Dict[str, int]) -> Dict[str, PredicateTruthValue]:

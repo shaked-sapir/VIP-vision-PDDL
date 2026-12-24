@@ -474,3 +474,17 @@ class TestExampleMessageFormatInIdentity:
         after = _classifier(tmp_path, backend).cache_identity()
         assert after["example_message_format"] == "text"
         assert {k: v for k, v in after.items() if k != "example_message_format"} == before
+
+
+class TestAnswerFormatInIdentity:
+    def test_the_default_format_leaves_the_identity_unchanged(self, tmp_path: Path) -> None:
+        assert "answer_format" not in _classifier(tmp_path).cache_identity()
+
+    def test_the_tolerant_format_changes_the_identity(self, tmp_path: Path) -> None:
+        from src.fluent_classification.answer_normalization import AnswerFormat
+        backend = FakeImageBackend()
+        before = _classifier(tmp_path, backend).cache_identity()
+        backend.answer_format = AnswerFormat.TOLERANT
+        after = _classifier(tmp_path, backend).cache_identity()
+        assert after["answer_format"] == "tolerant"
+        assert {k: v for k, v in after.items() if k != "answer_format"} == before

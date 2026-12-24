@@ -9,7 +9,7 @@ set -uo pipefail
 cd "${SLURM_SUBMIT_DIR}"
 module load anaconda
 source activate "${VIP_ENV:-vip_venv11}"
-export VIP_LLM_BASE_URL="http://localhost:${1:?port}/v1"
+export VIP_LLM_BASE_URL="http://${VIP_VLM_HOST:-localhost}:${1:?port}/v1"
 JOB="${SLURM_JOB_ID}"
 
 run_one() {  # label vendor workers problems domain
