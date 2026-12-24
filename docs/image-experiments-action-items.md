@@ -419,3 +419,10 @@ are unreliable.
 - Left-out facts are not taken as false: 16% (gripper), 26% (depot) and 39% (hanoi) of the masked facts are true.
 - `answer_format: tolerant` (commit 80180b5bb), cluster config block `vllm_glm41v_think_tolerant`, pre-check rerun as CPU job 25874106 against the same server, full replies kept. GLM's small and large corpora stay unsubmitted until its rates are read.
 - Gemma 4-12B large (25784019): blocksworld, depot, gripper, hanoi classified; npuzzle 437 of 14,198 images at about 67 per hour, 8.5 days for the rest against 4 d 11 h of server time. Awaiting the user's decision.
+- Gemma n-puzzle, user's decision: 32 images in flight instead of 8, the images for sizes 10 to 100 first, no size dropped. Second client 25874595 submitted by the side chat "btw: Jobs", started 23:43. Measured: 170 images/hour (about 70 before); projected: sizes 10 to 100 around 23:00 on 25 Dec, all images on the morning of 28 Dec. Open: its n-puzzle arms start only when server 25784019 ends.
+
+### 2026-12-25: GLM's tolerant pre-check, Gemma large
+
+- GLM job 25874106 (strict -> tolerant, whole run each, mask / flip): blocksworld 29.7 / 10.7 -> 29.7 / 12.0%; depot 47.6 / 9.8 -> 6.8 / 10.6% (4 and 3 of 5 problems; two tolerant problems lost a frame to request timeouts); gripper 21.5 / 9.0 -> 7.7 / 8.0%; hanoi 34.8 / 19.8 -> 15.9 / 20.7%; npuzzle 81.5 / 15.4 -> 68.3 / 19.9%. The flips do not improve; no GLM corpus run submitted.
+- Gemma 4-12B large: folds and test states done for blocksworld, depot, gripper, hanoi; the arms are running. Those four chains were released on 12-24 22:26 by someone other than this session.
+- Npuzzle: a second client on the same server (25874595, not submitted by this session, running since 12-24 23:43) raised the rate from 67 to 155 images per hour: 900 of 14,198 at 02:00, about 3.6 days for the rest against 4 d 8 h of server time.
