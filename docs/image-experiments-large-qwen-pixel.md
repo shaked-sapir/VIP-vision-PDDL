@@ -580,3 +580,35 @@ every fold, and so does the original-size MILP arm at size 50 (1.00).
 from its checkpoint at epoch 3,713 (`elapsed_before_resume_seconds` 6,096),
 ran to 5,000 epochs and solved 1.00: the first real resume after commit
 5f3cdf670. `P64-50-npuzzle` 121 found its row already present and stopped.
+
+## Outcome of the resume fix (checked 2026-12-24 08:26)
+
+The GPU slots stayed with the size-100 depot runs and the 64x64 packs until
+2026-12-22, so the reruns and the test started late.
+
+**The three reruns (`L50-resume-fix` 25556043) resumed from their checkpoints.**
+
+| Run | Resumed from epoch | Time used before the resume | Outcome |
+|---|---|---|---|
+| depot, fold 4, size 50, ROSAME-I 26+MILP (row 58) | 1,811 (the epoch saved on 2026-12-11) | 23,564 s (the saved value) | COMPLETED after 11 h 41 min more; 5,000 epochs; 18.2 h of training in total (siblings 15.9 to 18.3 h); 4,950 MILP solves (1,761 saved + 3,189); final loss 9.6549 (siblings 9.6505 to 9.6743); solved 100% (siblings 100%, 99.8%, 100%, 100%) |
+| depot, fold 1, size 50, ROSAME-I 26 (row 34) | 155 | 1,825 s | COMPLETED after 16 h 05 min more; 5,000 epochs; 16.6 h in total (siblings 14.1 to 16.0 h); final loss 8.9491 (siblings 8.92 to 9.48); solved 99.8% (siblings 100%, 100%, 100%, 32%) |
+| gripper, fold 0, size 50, ROSAME-I 26 (row 61) | 2,096 | 19,945 s | running since 2026-12-24 07:46; its checkpoint of 08:17 is at epoch 2,301 with 21,750 s used |
+
+The 3,600 s snapshot was not taken again where it already existed: the depot
+MILP run's `__to=3600` row holds the snapshot of epoch 280 taken on
+2026-12-11, and the gripper checkpoint still carries its snapshot of epoch
+368. The depot fold-1 run had been interrupted before 3,600 s; its snapshot
+was taken after the resume at epoch 311, where its siblings have 309 to 347,
+so the carried-over time counted. No empty row was written: both finished
+cells hold their two scored rows. `resumed_from_epoch` and
+`elapsed_before_resume_seconds` are in the rows.
+
+**The GPU test (25556045) reported 1 failed, 7 passed; the failure is the
+test's, not the resume's.** `test_an_interrupted_run_resumes_on_a_gpu`
+passed its resume checks (`resumed_from_epoch == 3`, six epochs) and then
+failed where it compared the first epochs of two separate GPU runs for exact
+equality: 24.6917 against 24.6920. Two GPU runs from the same seed are not
+bit-identical. The test now compares every epoch with a relative tolerance
+of 1e-3. It has not been rerun on a GPU since.
+
+Still open: the gripper rerun and its scoring task (25556044_61).
