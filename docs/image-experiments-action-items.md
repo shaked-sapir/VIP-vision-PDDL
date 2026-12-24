@@ -407,3 +407,15 @@ are unreliable.
 - Per-size mask/flip: from each fold's `realised_corruption`, interior frames only (later frames minus the GT final frame); flat across sizes.
 - `docs/image-64x64-large-corpus-all-runs.csv`: 625 rows (NPI-SAM 125, each image arm 125 x {5,000 epochs, 3,600 s snapshot}), 35 columns incl. per-fold Qwen rates; built by `docs/slides-2026-12-17-collect64.py`.
 - Slide 28: NPI-SAM's learner input. In all 125 large-corpus folds the best round's `learner_input_size` is 4 (m=4): PI-SAM learns the final model from the 4 repaired trajectories in `final_observations/`, at every training size. Mask/flip on those 4 before repair (Qwen) and after, interior frames, pooled over 5 folds (`docs/slides-2026-12-17-npisam-rates.py`): the repair removes every flip in blocksworld, gripper, hanoi, npuzzle; depot keeps 0.34-1.05% (from 2.6-3.0%).
+
+### 2026-12-24: Gemma 4-12B large, four domains released
+
+- Freeze jobs for blocksworld, depot, gripper and hanoi no longer wait for the n-puzzle classification; blocksworld and depot started at once. Details: `docs/image-experiments-gemma4.md` section 8.
+
+### 2026-12-24 (evening): GLM-4.1V pre-check after the text fix, and the tolerant parser
+
+- Job 25850823 (one node failure and four preemptions first). Strict parser: mask / flip blocksworld 42% / 13%, gripper 16% / 8%, npuzzle 85% / 15%; hanoi (3 problems) 35% / 15%, depot (1 problem) 32% / 6%. All replies ended with `stop`.
+- Cause of the masking, measured on the reply tails: spaces inside arguments hide facts in depot (776 read, 1,279 present), npuzzle (1,411 / 2,035) and gripper (3,225 / 3,700); literal `\n` in 36% of hanoi's replies; blocksworld leaves facts out (3,924 / 3,992 read). `<answer>` tags and bracketed lists were always read.
+- Left-out facts are not taken as false: 16% (gripper), 26% (depot) and 39% (hanoi) of the masked facts are true.
+- `answer_format: tolerant` (commit 80180b5bb), cluster config block `vllm_glm41v_think_tolerant`, pre-check rerun as CPU job 25874106 against the same server, full replies kept. GLM's small and large corpora stay unsubmitted until its rates are read.
+- Gemma 4-12B large (25784019): blocksworld, depot, gripper, hanoi classified; npuzzle 437 of 14,198 images at about 67 per hour, 8.5 days for the rest against 4 d 11 h of server time. Awaiting the user's decision.
