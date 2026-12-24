@@ -612,3 +612,14 @@ bit-identical. The test now compares every epoch with a relative tolerance
 of 1e-3. It has not been rerun on a GPU since.
 
 Still open: the gripper rerun and its scoring task (25556044_61).
+
+2026-12-24 21:13: the gripper rerun (row 61) ended COMPLETED at 15:08 after
+7 h 22 min more, and its scoring task at 15:34. Resumed from epoch 2,096
+with 19,945 s carried over; 5,000 epochs; 12.9 h of training in total
+(siblings 12.3 to 12.4 h); solved 100%, precision and recall 1.00 like its
+four siblings; final loss 5.2189 against 5.1758 to 5.1807 for the siblings
+(0.8% higher). Its `__to=3600` row is the snapshot of epoch 368 taken on
+2026-12-11, not a new one (siblings reached 403 to 406 epochs in 3,600 s on
+other nodes). All three interrupted runs have now resumed and finished; the
+original-size size-50 cells of depot and gripper each hold their two scored
+rows.
