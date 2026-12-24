@@ -435,6 +435,19 @@ table(s_t4, 0.25, 0.75, 9.5, rrows, [1.6, 1.0, 1.38, 1.38, 1.38, 1.38, 1.38], si
 note(s_t4, 0.21, 4.2, 9.6, "realised rates on the training trajectories each fold actually used, against ground truth, on the frames qwen classified (endpoints are given as ground truth); mean over 5 folds", size=10)
 note(s_t4, 0.21, 4.6, 9.6, "the rates hardly change with the training size: depot ~3.1% flips, hanoi ~0.85%, blocksworld ~0.44%, gripper and npuzzle below 0.1%", size=10)
 
+NPI_RATES = _json.load(open(IMG + "npisam_rates_summary.json"))
+nrows = [["domain", "trajectories", *[f"{n:,}" for n in SIZES64]]]
+for d in DOMS64:
+    for i, (lab, pre) in enumerate([("qwen (before repair)", "before"), ("after MILP repair", "after")]):
+        nrows.append([d if i == 0 else "", lab, *[f"{100 * NPI_RATES[f'{d}|{n}'][pre + '_mask']:.3f}% / {100 * NPI_RATES[f'{d}|{n}'][pre + '_flip']:.3f}%" for n in SIZES64]])
+s_t5 = new_slide("large corpus: npi-sam's learner input, mask / flip")
+table(s_t5, 0.25, 0.75, 9.5, nrows, [1.35, 1.9, 1.25, 1.25, 1.25, 1.25, 1.25], size=9, row_h=0.28)
+text(s_t5, 0.21, 3.95, 9.6, 1.4, [
+    "npi-sam's final model is learned by pi-sam from the best round's repaired subset only: 4 trajectories (m=4), at every training size",
+    "the repair removes every flip in blocksworld, gripper, hanoi and npuzzle; depot keeps 0.3-1.1% of atoms flipped",
+    "mask / flip against ground truth on the frames qwen classified (endpoints excluded), 4 trajectories x 5 folds pooled",
+], size=12)
+
 # N. next steps
 s_n = new_slide("next steps")
 text(s_n, 0.21, 0.8, 9.6, 4.6, [
@@ -445,8 +458,8 @@ text(s_n, 0.21, 0.8, 9.6, 4.6, [
 ], size=16)
 
 # ---------------------------------------------------------------- order
-new = [s_rates, s_a, s_b, s_c, s_d, s_dep, s_l1, s_l2, s_img, s_l3, s_l50, s_l100, s_g1, s_g2, s_t1, s_t2, s_t3, s_t4, s_n]
-order = [orig[0], orig[1], orig[2], orig[9], s_rates, *orig[3:8], s_a, s_b, s_c, s_d, s_dep, s_l1, s_l2, s_img, s_l3, s_l50, s_l100, s_g1, s_g2, s_t1, s_t2, s_t3, s_t4, s_n]
+new = [s_rates, s_a, s_b, s_c, s_d, s_dep, s_l1, s_l2, s_img, s_l3, s_l50, s_l100, s_g1, s_g2, s_t1, s_t2, s_t3, s_t4, s_t5, s_n]
+order = [orig[0], orig[1], orig[2], orig[9], s_rates, *orig[3:8], s_a, s_b, s_c, s_d, s_dep, s_l1, s_l2, s_img, s_l3, s_l50, s_l100, s_g1, s_g2, s_t1, s_t2, s_t3, s_t4, s_t5, s_n]
 sld = prs.slides._sldIdLst
 ids = {s.slide_id: el for el in sld for s in prs.slides if int(el.get("id")) == s.slide_id}
 els = [next(el for el in sld if int(el.get("id")) == s.slide_id) for s in order]
