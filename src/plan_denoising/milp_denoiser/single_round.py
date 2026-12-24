@@ -47,8 +47,8 @@ from src.milp import encoder as _encoder_module  # noqa: F401  (factory registra
 from src.plan_denoising.milp_denoiser.config import PisamMilpConfig
 from src.plan_denoising.patch_accounting import net_patch_count_from_records
 from src.milp.converter import (
+    InstancePool,
     build_ps_domain,
-    build_ps_instance_from_objects,
     observation_to_trace,
 )
 from src.plan_denoising.milp_denoiser.trajectory_extraction import (
@@ -136,18 +136,15 @@ def _build_traces(
             :func:`converter.problem_object_types`.
     """
     ps_domain = build_ps_domain(partial_domain)
+    # include_repeated_args: PI-SAM consumes T', and our observations are
+    # completed over *all* object tuples, so every fluent PI-SAM will see
+    # must carry a MILP variable — otherwise design §4.1 has a hole. See
+    # converter.RepeatedArgsInstance.
+    pool = InstancePool(ps_domain, partial_domain, include_repeated_args=True)
     obs_t = []
     for obs_idx, observation in enumerate(observations):
-        # include_repeated_args: PI-SAM consumes T', and our observations are
-        # completed over *all* object tuples, so every fluent PI-SAM will see
-        # must carry a MILP variable — otherwise design §4.1 has a hole. See
-        # converter.RepeatedArgsInstance.
-        instance = build_ps_instance_from_objects(
-            ps_domain,
-            partial_domain,
-            observation.grounded_objects,
-            include_repeated_args=True,
-            object_types=(object_types_by_obs or {}).get(obs_idx),
+        instance = pool.from_objects(
+            observation.grounded_objects, (object_types_by_obs or {}).get(obs_idx)
         )
         try:
             trace = observation_to_trace(

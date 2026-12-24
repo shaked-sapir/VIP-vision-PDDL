@@ -69,7 +69,7 @@ from src.plan_denoising.milp_denoiser.config import (
 )
 from src.milp.converter import (
     build_ps_domain,
-    build_ps_instance_from_objects,
+    InstancePool,
     observation_to_trace,
     try_observation_to_trace,
 )
@@ -311,8 +311,7 @@ class _TraceCache:
         gt_anchoring,
         object_types_by_obs: Optional[Mapping[int, Mapping[str, str]]] = None,
     ):
-        self._ps_domain = ps_domain
-        self._partial_domain = partial_domain
+        self._pool = InstancePool(ps_domain, partial_domain, include_repeated_args=True)
         self._gt_anchoring = gt_anchoring
         self._object_types_by_obs = object_types_by_obs or {}
         self._instances: Dict[int, Any] = {}
@@ -321,12 +320,8 @@ class _TraceCache:
     def instance(self, index: int, observation: Observation):
         """The grounded instance for an observation (folds mix problems)."""
         if index not in self._instances:
-            self._instances[index] = build_ps_instance_from_objects(
-                self._ps_domain,
-                self._partial_domain,
-                observation.grounded_objects,
-                include_repeated_args=True,
-                object_types=self._object_types_by_obs.get(index),
+            self._instances[index] = self._pool.from_objects(
+                observation.grounded_objects, self._object_types_by_obs.get(index)
             )
         return self._instances[index]
 

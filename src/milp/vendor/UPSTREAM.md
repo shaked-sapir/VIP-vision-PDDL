@@ -139,6 +139,12 @@ From `train_common.py` on the vendored commit:
    off (upstream) for `rosame_milp*`. Cost: n!/(n−k)! → n^k tuples (~8% more on
    a 10-block instance).
 
+   Both of our Instance classes (`grounding.TypedInstance` for the vendored
+   vocabulary, `RepeatedArgsInstance` for the widened one) draw each argument
+   from the objects of its type instead of filtering every object tuple, and
+   compute `actors` on demand (only the vendored `cp_sat.py` / `mip_gurobi.py`
+   read it). Same lists in the same order: `src/milp/test_grounding.py`.
+
    The *lifted* binding enumeration (`domain.py:164`, also `permutations`) needs
    no change: PI-SAM's `PredicatesMatcher` likewise enumerates distinct action
    *parameter slots*, so both vocabularies contain `(on ?x ?y)`/`(on ?y ?x)` but

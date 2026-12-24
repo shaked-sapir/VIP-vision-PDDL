@@ -32,7 +32,7 @@ import benchmark.algorithm_adapters.rosame_milp  # noqa: F401  (vendor sys.path 
 from src.milp import encoder as _encoder_module  # noqa: F401  (factory registration)
 from src.milp.converter import (
     build_ps_domain,
-    build_ps_instance,
+    InstancePool,
     cv_predictions_to_trace,
 )
 from src.milp.encoding_config import MilpEncodingConfig
@@ -179,6 +179,7 @@ class RosameIMilpRunner(RosameIBaselineRunner):
 
         Keys are the names :meth:`RosameI_Runner.prepare_traces` assigns.
         """
+        instances = InstancePool(ps_domain, partial_domain)
         contexts: Dict[str, _TraceContext] = {}
         n_gt_goals = 0
         for idx, item in enumerate(prepared_problems):
@@ -209,7 +210,7 @@ class RosameIMilpRunner(RosameIBaselineRunner):
                 n_gt_goals += 1
 
             contexts[name] = _TraceContext(
-                instance=build_ps_instance(ps_domain, partial_domain, problem),
+                instance=instances.from_objects(problem.objects),
                 calls=calls,
                 init_fluents=self._init_fluents(problem) if self.milp_fixes_init else None,
                 goal_fluents=goal,

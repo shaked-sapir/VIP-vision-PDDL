@@ -41,7 +41,7 @@ from src.milp import encoder as _encoder_module  # noqa: F401  (factory registra
 from src.milp.converter import (
     GtAnchoring,
     build_ps_domain,
-    build_ps_instance,
+    InstancePool,
     find_gt_trajectory,
     gt_final_state_fluents,
     observation_to_trace,
@@ -282,10 +282,11 @@ class RosameMilpBaseRunner(RosameBaselineRunner):
             problem_stems: the problem file stem of each ``prepared`` pair, in order.
         """
         ps_domain = build_ps_domain(partial_domain)
+        instances = InstancePool(ps_domain, partial_domain)
         obs_t = []
         n_gt_goals = 0
         for (problem, observation), stem in zip(prepared, problem_stems):
-            instance = build_ps_instance(ps_domain, partial_domain, problem)
+            instance = instances.from_objects(problem.objects)
             goal = self._goal_fluents_for(original_problem_paths.get(stem))
             trace = observation_to_trace(
                 instance, observation, goal, gt_anchoring=self.gt_anchoring,

@@ -167,13 +167,14 @@ class Rosame26MilpRunner(Rosame26BaselineRunner):
         spelled as the head spells its keys; the repairer's ``CpSpelling``
         rewrites it into the CP domain's dialect.
         """
-        from src.milp.converter import build_ps_instance
+        from src.milp.converter import InstancePool
         from src.milp.rosame26_repairer import TraceContext
 
         ps_domain = self._ps_domain(bench)
         _, partial_domain = self._bench_and_domain(self._domain_path)
         by_name = {trace.problem_name: trace for trace in traces}
 
+        instances = InstancePool(ps_domain, partial_domain)
         contexts: Dict[int, object] = {}
         for index, name in enumerate(fold.kept):
             trace = by_name[name]
@@ -186,7 +187,7 @@ class Rosame26MilpRunner(Rosame26BaselineRunner):
                 for fluent in (canonical(p) for p in trace.gt_final_predicates)
             }
             contexts[index] = TraceContext(
-                instance=build_ps_instance(ps_domain, partial_domain, trace.problem),
+                instance=instances.from_objects(trace.problem.objects),
                 calls=calls,
                 init_fluents=_init_fluents(trace.problem),
                 goal_fluents=goal or None,

@@ -17,15 +17,15 @@ import logging
 import re
 from collections import Counter
 from enum import Enum
-from itertools import product
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from planning_structs.domain import Domain as PSDomain
 from planning_structs.instance import Action as PSAction
 from planning_structs.instance import Instance as PSInstance
-from planning_structs.instance import Proposition as PSProposition
 from planning_structs.traces import ObservationP, ObservationT
+
+from src.milp.grounding import TypedInstance
 
 logger = logging.getLogger(__name__)
 
@@ -92,7 +92,7 @@ def build_ps_domain(pddl_domain) -> PSDomain:
     return PSDomain(types_spec, predicates_spec, schemas_spec, name=pddl_domain.name)
 
 
-class RepeatedArgsInstance(PSInstance):
+class RepeatedArgsInstance(TypedInstance):
     """Vendored Instance widened to ground *repeated*-object argument tuples.
 
     Upstream grounds with ``itertools.permutations`` (instance.py:96,104), so an
@@ -121,21 +121,25 @@ class RepeatedArgsInstance(PSInstance):
     blocksworld instance).
     """
 
-    def _build_actions(self) -> List[PSAction]:
-        return [
-            PSAction(schema, tup)
-            for schema in self.domain.action_schemas
-            for tup in product(self.objects, repeat=schema.arity)
-            if self._type_match(tup, schema)
-        ]
+    repeats_objects = True
 
-    def _build_propositions(self) -> List[PSProposition]:
-        return [
-            PSProposition(predicate, tup)
-            for predicate in self.domain.predicates
-            for tup in product(self.objects, repeat=predicate.arity)
-            if self._type_match(tup, predicate)
-        ]
+
+def _typed_objects(
+    pddl_domain,
+    pddl_objects: Mapping[str, Any],
+    object_types: Optional[Mapping[str, str]] = None,
+) -> List[Tuple[str, str]]:
+    """``(name, type name)`` of every object, then of every domain constant."""
+    def type_of(name: str, obj) -> str:
+        if object_types is not None and name in object_types:
+            return object_types[name]
+        return str(obj.type)
+
+    objects = [(name, type_of(name, obj)) for name, obj in pddl_objects.items()]
+    for name, const in getattr(pddl_domain, "constants", {}).items():
+        if name not in pddl_objects:
+            objects.append((name, type_of(name, const)))
+    return objects
 
 
 def build_ps_instance_from_objects(
@@ -166,19 +170,40 @@ def build_ps_instance_from_objects(
             keeps this from being a wholesale object-map swap. See
             :func:`problem_object_types`.
     """
-    def type_of(name: str, obj) -> str:
-        if object_types is not None and name in object_types:
-            return object_types[name]
-        return str(obj.type)
-
-    objects: List[Tuple[str, str]] = [
-        (name, type_of(name, obj)) for name, obj in pddl_objects.items()
-    ]
-    for name, const in getattr(pddl_domain, "constants", {}).items():
-        if name not in pddl_objects:
-            objects.append((name, type_of(name, const)))
-    instance_cls = RepeatedArgsInstance if include_repeated_args else PSInstance
+    objects = _typed_objects(pddl_domain, pddl_objects, object_types)
+    instance_cls = RepeatedArgsInstance if include_repeated_args else TypedInstance
     return instance_cls(ps_domain, objects)
+
+
+class InstancePool:
+    """Instances of one domain, one per distinct ordered list of typed objects.
+
+    Traces over the same objects get the same Instance object, which none of the
+    encoders modifies.
+    """
+
+    def __init__(self, ps_domain: PSDomain, pddl_domain, include_repeated_args: bool = False) -> None:
+        self._ps_domain = ps_domain
+        self._pddl_domain = pddl_domain
+        self._include_repeated_args = include_repeated_args
+        self._instances: Dict[Tuple[Tuple[str, str], ...], PSInstance] = {}
+
+    def __len__(self) -> int:
+        return len(self._instances)
+
+    def from_objects(
+        self,
+        pddl_objects: Mapping[str, Any],
+        object_types: Optional[Mapping[str, str]] = None,
+    ) -> PSInstance:
+        """The Instance :func:`build_ps_instance_from_objects` gives for these objects."""
+        key = tuple(_typed_objects(self._pddl_domain, pddl_objects, object_types))
+        if key not in self._instances:
+            self._instances[key] = build_ps_instance_from_objects(
+                self._ps_domain, self._pddl_domain, pddl_objects,
+                self._include_repeated_args, object_types,
+            )
+        return self._instances[key]
 
 
 def problem_object_types(problem) -> Dict[str, str]:
