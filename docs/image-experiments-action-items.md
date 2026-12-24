@@ -399,3 +399,10 @@ are unreliable.
   1,260 pixel rows that lacked them (blocksworld, hanoi, npuzzle), and
   `docs/image-experiments-gripper-carry-analysis.md` written (gripper `carry`
   table; open points on problem 9 and on npuzzle fold 1's missing test states).
+
+### 2026-12-24: 64x64 large-corpus results in the deck
+
+- `docs/towards-large-image-experiments-17.12.26.pptx` slides 22-27: solving ratio and predictive applicability graphs; tables of solving ratio, false plans / no plan, training time (NPI-SAM row added; yellow = best per domain and size), Qwen translation time per training size, Qwen mask/flip per training size.
+- Qwen translation time is an estimate: distinct classified images in the training set (mean of 5 folds) x measured completion tokens per image of the domain / 437 tokens/s (first pass, one 48 GB RTX 6000 Ada). The corpora were classified once for all 2,500 problems, so no per-size timing exists.
+- Per-size mask/flip: from each fold's `realised_corruption`, interior frames only (later frames minus the GT final frame); flat across sizes.
+- `docs/image-64x64-large-corpus-all-runs.csv`: 625 rows (NPI-SAM 125, each image arm 125 x {5,000 epochs, 3,600 s snapshot}), 35 columns incl. per-fold Qwen rates; built by `docs/slides-2026-12-17-collect64.py`.

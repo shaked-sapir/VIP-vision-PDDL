@@ -83,7 +83,7 @@ def legend(s, x, y, parts, size=18):
         r.font.color.rgb = RGBColor.from_string(c)
 
 
-def table(s, x, y, w, rows, col_w, size=10, row_h=0.27, bold_cols=(), color_cols=None):
+def table(s, x, y, w, rows, col_w, size=10, row_h=0.27, bold_cols=(), color_cols=None, fills=()):
     shape = s.shapes.add_table(len(rows), len(rows[0]), Inches(x), Inches(y), Inches(w), Inches(row_h * len(rows)))
     tbl = shape.table
     style = shape._element.graphic.graphicData.tbl.tblPr
@@ -102,7 +102,11 @@ def table(s, x, y, w, rows, col_w, size=10, row_h=0.27, bold_cols=(), color_cols
             cell.margin_left = cell.margin_right = Inches(0.05)
             cell.margin_top = cell.margin_bottom = Inches(0.02)
             cell.text = str(val)
+            if (i, j) in fills:
+                cell.fill.solid()
+                cell.fill.fore_color.rgb = RGBColor(0xFF, 0xFF, 0x00)
             for p in cell.text_frame.paragraphs:
+                p.font.size = Pt(size)
                 for r in p.runs:
                     r.font.size = Pt(size)
                     r.font.bold = (i == 0) or (j in bold_cols)
@@ -350,31 +354,68 @@ note(s_g2, 0.21, 3.1, 9.6, "recall: actions that really apply that the model als
 s_g2.shapes.add_picture(IMG + "px64_app_recall.png", Inches(0.17), Inches(3.4), width=Inches(9.67))
 note(s_g2, 0.21, 5.08, 9.6, "image arms never block a real action (recall 1.00) but over-allow at 10 traces; npi-sam is safe (precision 1.00) and under-allows in depot and gripper", size=10)
 
+QWEN_TOK_PER_S = 437.0   # first pass on one 48 GB RTX 6000 Ada: 5.85 M completion tokens in 13,380 s
+QWEN_TOK_PER_IMG = {"blocksworld": 1008, "depot": 1804, "gripper": 1316, "hanoi": 2395, "npuzzle": 3990}
+TRAIN_IMG = _json.load(open(IMG + "train_images.json"))
+TRAIN_RATES = _json.load(open(IMG + "train_rates.json"))
+
+def mean64(d, arm, n, m, budget="5000ep"):
+    x = SUMM.get(f"{d}|{arm}|{budget}|{n}", {}).get(m)
+    return x[0] if x else None
+
+def best_cells(first_row, arms, metric, lower_better, fmt):
+    """Yellow cells: per domain block and size, every arm tied with the best displayed value."""
+    fills = set()
+    for b, d in enumerate(DOMS64):
+        for j, n in enumerate(SIZES64):
+            shown = [fmt(mean64(d, key, n, metric)) if mean64(d, key, n, metric) is not None else None for _, key in arms]
+            vals = [float(v) for v in shown if v is not None]
+            if not vals:
+                continue
+            best = min(vals) if lower_better else max(vals)
+            for i, v in enumerate(shown):
+                if v is not None and float(v) == best:
+                    fills.add((first_row + b * len(arms) + i, 2 + j))
+    return fills
+
+f2 = lambda v: f"{v:.2f}"
 rows = [["domain", "arm", *[f"{n:,}" for n in SIZES64]]]
 for d in DOMS64:
     for i, (lab, key) in enumerate(ARMS64):
         rows.append([d if i == 0 else "", lab, *[v64(d, key, n, "solving_ratio") for n in SIZES64]])
 s_t1 = new_slide("large corpus, image arms at 64x64: solving ratio (table)")
-table(s_t1, 0.25, 0.75, 9.5, rows, [1.45, 1.75, 1.26, 1.26, 1.26, 1.26, 1.26], size=10, row_h=0.27)
-note(s_t1, 0.21, 5.15, 9.6, "share of test problems solved, mean over 5 folds; image arms after 5,000 epochs, npi-sam on the qwen trajectories of the same corpora", size=10)
+table(s_t1, 0.25, 0.75, 9.5, rows, [1.45, 1.75, 1.26, 1.26, 1.26, 1.26, 1.26], size=10, row_h=0.27,
+      fills=best_cells(1, ARMS64, "solving_ratio", False, f2))
+note(s_t1, 0.21, 5.15, 9.6, "share of test problems solved, mean over 5 folds (yellow = best per domain and size, higher is better); image arms after 5,000 epochs, npi-sam on the qwen trajectories of the same corpora", size=10)
 
 rows = [["domain", "arm", *[f"{n:,}" for n in SIZES64]]]
 for d in DOMS64:
     for i, (lab, key) in enumerate(ARMS64):
         rows.append([d if i == 0 else "", lab, *[v64(d, key, n, "false_plans_ratio") + " / " + v64(d, key, n, "unsolvable_ratio") for n in SIZES64]])
 s_t2 = new_slide("large corpus, 64x64: false plans / no plan (table)")
-table(s_t2, 0.25, 0.75, 9.5, rows, [1.45, 1.75, 1.26, 1.26, 1.26, 1.26, 1.26], size=9, row_h=0.27)
-note(s_t2, 0.21, 5.15, 9.6, "false plans / no plan found: the share of test problems where the model's plan fails in reality / where it finds none (mean over 5 folds)", size=10)
+table(s_t2, 0.25, 0.75, 9.5, rows, [1.45, 1.75, 1.26, 1.26, 1.26, 1.26, 1.26], size=9, row_h=0.27,
+      fills=best_cells(1, ARMS64, "false_plans_ratio", True, f2))
+note(s_t2, 0.21, 5.15, 9.6, "false plans / no plan found: share of test problems where the model's plan fails in reality / where it finds none (mean over 5 folds); yellow = lowest false-plans ratio per domain and size", size=10)
 
+def minutes(v):
+    return f"{v / 60:.1f}" if v < 600 else f"{v / 60:.0f}"
 rows = [["domain", "arm", *[f"{n:,}" for n in SIZES64]]]
 for d in DOMS64:
-    for i, (lab, key) in enumerate(ARMS64[1:]):
-        rows.append([d if i == 0 else "", lab, *[v64(d, key, n, "training_seconds", fmt="{:.0f}") for n in SIZES64]])
-for r in rows[1:]:
-    r[2:] = [c if c == "—" else f"{float(c) / 60:.0f}" for c in r[2:]]
+    for i, (lab, key) in enumerate(ARMS64):
+        rows.append([d if i == 0 else "", lab, *[minutes(mean64(d, key, n, "learning_time_seconds")) for n in SIZES64]])
 s_t3 = new_slide("large corpus, 64x64: training time, 3,600 s snapshot")
-table(s_t3, 0.25, 0.75, 6.2, rows, [1.3, 1.4, 0.7, 0.7, 0.7, 0.7, 0.7], size=9, row_h=0.27)
-note(s_t3, 0.21, 3.8, 6.3, "minutes per run (5,000 epochs), mean over 5 folds; up to 3 runs share a card", size=10)
+table(s_t3, 0.25, 0.72, 6.2, rows, [1.25, 1.45, 0.7, 0.7, 0.7, 0.7, 0.7], size=8, row_h=0.19,
+      fills=best_cells(1, ARMS64, "learning_time_seconds", True, minutes))
+note(s_t3, 0.21, 3.78, 6.3, "minutes per run, mean of 5 folds; yellow = fastest; npi-sam's budget is 60 min", size=9)
+qrows = [["qwen translation", *[f"{n:,}" for n in SIZES64]]]
+for d in DOMS64:
+    cells = []
+    for n in SIZES64:
+        sec = TRAIN_IMG[f"{d}|{n}"]["distinct"] * QWEN_TOK_PER_IMG[d] / QWEN_TOK_PER_S
+        cells.append(f"{sec / 60:.0f} min" if sec < 5400 else f"{sec / 3600:.1f} h")
+    qrows.append([d, *cells])
+table(s_t3, 0.25, 4.12, 6.2, qrows, [2.7, 0.7, 0.7, 0.7, 0.7, 0.7], size=8, row_h=0.19)
+note(s_t3, 6.55, 4.12, 3.3, "qwen time to turn a training set into vlm trajectories, one 48 GB card: distinct classified images in the set x qwen's measured tokens per image of that domain / 437 tokens/s. each distinct image is classified once; endpoint frames are not classified", size=9)
 snap = [["where the 3,600 s snapshot differs", "3,600 s", "5,000 ep"]]
 for d in DOMS64:
     for lab, key in ARMS64[1:]:
@@ -382,8 +423,17 @@ for d in DOMS64:
             a, b = v64(d, key, n, "solving_ratio", budget="3600s"), v64(d, key, n, "solving_ratio")
             if a != b:
                 snap.append([f"{d}, {lab}, {n:,} traces", a, b])
-table(s_t3, 6.55, 0.75, 3.3, snap, [2.0, 0.65, 0.65], size=9, row_h=0.3)
-note(s_t3, 6.55, 0.75 + 0.42 * len(snap) + 0.15, 3.3, "everywhere else the model at 3,600 s already solves as much as after 5,000 epochs", size=10)
+table(s_t3, 6.55, 0.72, 3.3, snap, [2.0, 0.65, 0.65], size=9, row_h=0.3)
+note(s_t3, 6.55, 0.72 + 0.42 * len(snap) + 0.15, 3.3, "everywhere else the model at 3,600 s already solves as much as after 5,000 epochs", size=10)
+
+rrows = [["domain", "rate", *[f"{n:,}" for n in SIZES64]]]
+for d in DOMS64:
+    rrows.append([d, "mask", *[f"{100 * TRAIN_RATES[f'{d}|{n}']['mask']:.3f}%" for n in SIZES64]])
+    rrows.append(["", "flip", *[f"{100 * TRAIN_RATES[f'{d}|{n}']['flip']:.3f}%" for n in SIZES64]])
+s_t4 = new_slide("large corpus: qwen mask/flip rates on each training set")
+table(s_t4, 0.25, 0.75, 9.5, rrows, [1.6, 1.0, 1.38, 1.38, 1.38, 1.38, 1.38], size=10, row_h=0.3)
+note(s_t4, 0.21, 4.2, 9.6, "realised rates on the training trajectories each fold actually used, against ground truth, on the frames qwen classified (endpoints are given as ground truth); mean over 5 folds", size=10)
+note(s_t4, 0.21, 4.6, 9.6, "the rates hardly change with the training size: depot ~3.1% flips, hanoi ~0.85%, blocksworld ~0.44%, gripper and npuzzle below 0.1%", size=10)
 
 # N. next steps
 s_n = new_slide("next steps")
@@ -395,8 +445,8 @@ text(s_n, 0.21, 0.8, 9.6, 4.6, [
 ], size=16)
 
 # ---------------------------------------------------------------- order
-new = [s_rates, s_a, s_b, s_c, s_d, s_dep, s_l1, s_l2, s_img, s_l3, s_l50, s_l100, s_g1, s_g2, s_t1, s_t2, s_t3, s_n]
-order = [orig[0], orig[1], orig[2], orig[9], s_rates, *orig[3:8], s_a, s_b, s_c, s_d, s_dep, s_l1, s_l2, s_img, s_l3, s_l50, s_l100, s_g1, s_g2, s_t1, s_t2, s_t3, s_n]
+new = [s_rates, s_a, s_b, s_c, s_d, s_dep, s_l1, s_l2, s_img, s_l3, s_l50, s_l100, s_g1, s_g2, s_t1, s_t2, s_t3, s_t4, s_n]
+order = [orig[0], orig[1], orig[2], orig[9], s_rates, *orig[3:8], s_a, s_b, s_c, s_d, s_dep, s_l1, s_l2, s_img, s_l3, s_l50, s_l100, s_g1, s_g2, s_t1, s_t2, s_t3, s_t4, s_n]
 sld = prs.slides._sldIdLst
 ids = {s.slide_id: el for el in sld for s in prs.slides if int(el.get("id")) == s.slide_id}
 els = [next(el for el in sld if int(el.get("id")) == s.slide_id) for s in order]
