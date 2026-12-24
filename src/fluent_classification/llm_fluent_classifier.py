@@ -233,7 +233,7 @@ class LLMFluentClassifier(FluentClassifier, ABC):
 
     def cache_identity(self) -> Dict[str, Any]:
         """Everything besides the image that determines what ``classify`` returns."""
-        return {
+        identity = {
             "classifier": f"{type(self).__module__}.{type(self).__qualname__}",
             "model": getattr(self.backend, "model", None),
             "request_extras": getattr(self.backend, "request_extras", None) or {},
@@ -252,6 +252,10 @@ class LLMFluentClassifier(FluentClassifier, ABC):
             "object_names": dict(self.imaged_obj_to_gym_obj_name),
             "uncertainty_label": self.uncertainty_label,
         }
+        message_format = getattr(getattr(self.backend, "example_message_format", None), "value", "parts")
+        if message_format != "parts":
+            identity["example_message_format"] = message_format
+        return identity
 
     def _truth_values(self, predicates_with_rel_judgement: Dict[str, int]) -> Dict[str, PredicateTruthValue]:
         """Relevance scores over the whole universe as truth values, in problem object names."""

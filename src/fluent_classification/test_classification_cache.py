@@ -460,3 +460,17 @@ class TestWrapper:
         assert classifier.backend is backend
         assert classifier.example_dir == tmp_path / "example"
         assert set(classifier.unobserved().values()) == {PredicateTruthValue.UNCERTAIN}
+
+
+class TestExampleMessageFormatInIdentity:
+    def test_the_default_format_leaves_the_identity_unchanged(self, tmp_path: Path) -> None:
+        assert "example_message_format" not in _classifier(tmp_path).cache_identity()
+
+    def test_the_text_format_changes_the_identity(self, tmp_path: Path) -> None:
+        from src.fluent_classification.openai_image_llm_backend import ExampleMessageFormat
+        backend = FakeImageBackend()
+        before = _classifier(tmp_path, backend).cache_identity()
+        backend.example_message_format = ExampleMessageFormat.TEXT
+        after = _classifier(tmp_path, backend).cache_identity()
+        assert after["example_message_format"] == "text"
+        assert {k: v for k, v in after.items() if k != "example_message_format"} == before
