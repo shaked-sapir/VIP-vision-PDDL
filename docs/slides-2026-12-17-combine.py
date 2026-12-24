@@ -322,6 +322,69 @@ s_l100 = image_size_slide(100, [
     "depot: 64x64 image arms 1.00, npi-sam 0.88",
 ])
 
+# P64. full 64x64 results on the large corpus
+import json as _json
+SUMM = _json.load(open(IMG + "px64_summary.json"))
+SIZES64 = [10, 50, 100, 500, 2000]
+DOMS64 = ["blocksworld", "depot", "gripper", "hanoi", "npuzzle"]
+ARMS64 = [("npi-sam (vlm)", "NPI-SAM"), ("rosame-I", "ROSAME-I 26"), ("rosame-I+MILP", "ROSAME-I+MILP 26")]
+def v64(d, arm, n, m, budget="5000ep", fmt="{:.2f}"):
+    x = SUMM.get(f"{d}|{arm}|{budget}|{n}", {}).get(m)
+    return fmt.format(x[0]) if x else "—"
+
+s_g1 = new_slide("large corpus, image arms at 64x64: solving ratio")
+text(s_g1, 0.21, 0.8, 9.6, 1.3, [
+    "both image arms solve 1.00 from 50 traces up in blocksworld, depot, hanoi and npuzzle; depot beats npi-sam from 100 traces up (1.00 vs 0.88-0.95)",
+    "gripper +MILP stays at 0.16 until 2,000 traces (pick and drop lose (at-robby ?r))",
+    "all 250 runs trained the full 5,000 epochs; batch 128, frames as in the ICAPS-26 code",
+], size=13)
+legend(s_g1, 0.21, 2.15, [("npi-sam (vlm arm)", NPI), ("rosame-I", RSI), ("rosame-I+MILP", RSIM)], size=16)
+s_g1.shapes.add_picture(IMG + "px64_solving.png", Inches(0.17), Inches(2.65), width=Inches(9.67))
+note(s_g1, 0.21, 4.35, 9.6, "share of test problems solved vs training traces; dotted = mean, band = min-max of 5 folds", size=10)
+
+s_g2 = new_slide("large corpus, image arms at 64x64: predictive applicability")
+legend(s_g2, 0.21, 0.72, [("npi-sam (vlm arm)", NPI), ("rosame-I", RSI), ("rosame-I+MILP", RSIM)], size=14)
+note(s_g2, 0.21, 1.1, 9.6, "precision: actions the model says apply that really apply", size=11)
+s_g2.shapes.add_picture(IMG + "px64_app_precision.png", Inches(0.17), Inches(1.4), width=Inches(9.67))
+note(s_g2, 0.21, 3.1, 9.6, "recall: actions that really apply that the model also allows", size=11)
+s_g2.shapes.add_picture(IMG + "px64_app_recall.png", Inches(0.17), Inches(3.4), width=Inches(9.67))
+note(s_g2, 0.21, 5.08, 9.6, "image arms never block a real action (recall 1.00) but over-allow at 10 traces; npi-sam is safe (precision 1.00) and under-allows in depot and gripper", size=10)
+
+rows = [["domain", "arm", *[f"{n:,}" for n in SIZES64]]]
+for d in DOMS64:
+    for i, (lab, key) in enumerate(ARMS64):
+        rows.append([d if i == 0 else "", lab, *[v64(d, key, n, "solving_ratio") for n in SIZES64]])
+s_t1 = new_slide("large corpus, image arms at 64x64: solving ratio (table)")
+table(s_t1, 0.25, 0.75, 9.5, rows, [1.45, 1.75, 1.26, 1.26, 1.26, 1.26, 1.26], size=10, row_h=0.27)
+note(s_t1, 0.21, 5.15, 9.6, "share of test problems solved, mean over 5 folds; image arms after 5,000 epochs, npi-sam on the qwen trajectories of the same corpora", size=10)
+
+rows = [["domain", "arm", *[f"{n:,}" for n in SIZES64]]]
+for d in DOMS64:
+    for i, (lab, key) in enumerate(ARMS64):
+        rows.append([d if i == 0 else "", lab, *[v64(d, key, n, "false_plans_ratio") + " / " + v64(d, key, n, "unsolvable_ratio") for n in SIZES64]])
+s_t2 = new_slide("large corpus, 64x64: false plans / no plan (table)")
+table(s_t2, 0.25, 0.75, 9.5, rows, [1.45, 1.75, 1.26, 1.26, 1.26, 1.26, 1.26], size=9, row_h=0.27)
+note(s_t2, 0.21, 5.15, 9.6, "false plans / no plan found: the share of test problems where the model's plan fails in reality / where it finds none (mean over 5 folds)", size=10)
+
+rows = [["domain", "arm", *[f"{n:,}" for n in SIZES64]]]
+for d in DOMS64:
+    for i, (lab, key) in enumerate(ARMS64[1:]):
+        rows.append([d if i == 0 else "", lab, *[v64(d, key, n, "training_seconds", fmt="{:.0f}") for n in SIZES64]])
+for r in rows[1:]:
+    r[2:] = [c if c == "—" else f"{float(c) / 60:.0f}" for c in r[2:]]
+s_t3 = new_slide("large corpus, 64x64: training time, 3,600 s snapshot")
+table(s_t3, 0.25, 0.75, 6.2, rows, [1.3, 1.4, 0.7, 0.7, 0.7, 0.7, 0.7], size=9, row_h=0.27)
+note(s_t3, 0.21, 3.8, 6.3, "minutes per run (5,000 epochs), mean over 5 folds; up to 3 runs share a card", size=10)
+snap = [["where the 3,600 s snapshot differs", "3,600 s", "5,000 ep"]]
+for d in DOMS64:
+    for lab, key in ARMS64[1:]:
+        for n in SIZES64:
+            a, b = v64(d, key, n, "solving_ratio", budget="3600s"), v64(d, key, n, "solving_ratio")
+            if a != b:
+                snap.append([f"{d}, {lab}, {n:,} traces", a, b])
+table(s_t3, 6.55, 0.75, 3.3, snap, [2.0, 0.65, 0.65], size=9, row_h=0.3)
+note(s_t3, 6.55, 0.75 + 0.42 * len(snap) + 0.15, 3.3, "everywhere else the model at 3,600 s already solves as much as after 5,000 epochs", size=10)
+
 # N. next steps
 s_n = new_slide("next steps")
 text(s_n, 0.21, 0.8, 9.6, 4.6, [
@@ -332,8 +395,8 @@ text(s_n, 0.21, 0.8, 9.6, 4.6, [
 ], size=16)
 
 # ---------------------------------------------------------------- order
-new = [s_rates, s_a, s_b, s_c, s_d, s_dep, s_l1, s_l2, s_img, s_l3, s_l50, s_l100, s_n]
-order = [orig[0], orig[1], orig[2], orig[9], s_rates, *orig[3:8], s_a, s_b, s_c, s_d, s_dep, s_l1, s_l2, s_img, s_l3, s_l50, s_l100, s_n]
+new = [s_rates, s_a, s_b, s_c, s_d, s_dep, s_l1, s_l2, s_img, s_l3, s_l50, s_l100, s_g1, s_g2, s_t1, s_t2, s_t3, s_n]
+order = [orig[0], orig[1], orig[2], orig[9], s_rates, *orig[3:8], s_a, s_b, s_c, s_d, s_dep, s_l1, s_l2, s_img, s_l3, s_l50, s_l100, s_g1, s_g2, s_t1, s_t2, s_t3, s_n]
 sld = prs.slides._sldIdLst
 ids = {s.slide_id: el for el in sld for s in prs.slides if int(el.get("id")) == s.slide_id}
 els = [next(el for el in sld if int(el.get("id")) == s.slide_id) for s in order]
