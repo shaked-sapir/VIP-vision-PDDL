@@ -43,6 +43,8 @@ from benchmark.baselines.rosame26_data import (
     corpus_problem_pddls,
     load_frames,
     normalisation_stats,
+    stats_cache_path,
+    streaming_stats,
     standardise,
 )
 from src.utils.config import load_config
@@ -317,6 +319,21 @@ class TestNormalisationStats:
         )
         assert bool(torch.isfinite(standardise(frames, stats)).all())
         assert float(standardise(frames, stats).abs().max()) < 1e3
+
+    def test_the_streamed_statistic_equals_the_stacked_one(self, corpus) -> None:
+        image_tf = build_image_tf(RESIZE)
+        frames = load_frames(corpus_frame_paths(corpus), image_tf)
+        streamed = streaming_stats(corpus_frame_paths(corpus), image_tf)
+        assert torch.allclose(streamed.mean, frames.mean(dim=0), atol=1e-6)
+        assert torch.allclose(
+            streamed.std, frames.std(dim=0, unbiased=False).clamp_min(STD_FLOOR), atol=1e-5)
+
+    def test_a_cache_directory_keeps_the_corpus_folder_unwritten(self, corpus, tmp_path) -> None:
+        cache = tmp_path / "norm_cache"
+        normalisation_stats(corpus, "blocksworld", RESIZE, build_image_tf(RESIZE), cache)
+        assert stats_cache_path(corpus, "blocksworld", RESIZE, cache).exists()
+        assert stats_cache_path(corpus, "blocksworld", RESIZE, cache).parent.parent == cache
+        assert not (corpus / f".rosame26_norm__blocksworld__res={RESIZE}.pt").exists()
 
     def test_the_cache_is_written_under_the_resize_key(self, corpus) -> None:
         normalisation_stats(corpus, "blocksworld", RESIZE, build_image_tf(RESIZE))

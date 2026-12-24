@@ -19,13 +19,15 @@
 ###   VIP_PX_ARGS     further backfill_baseline flags (--epochs, --budget-mode,
 ###                   --learn-timeout, --force, ...)
 ###   VIP_ENV         conda env (default vip_venv11)
+### Cluster limits for GPU jobs (IT, 2026-12-06): at most 24 GB host memory per GPU and the default 6 CPUs per GPU.
+### Measured: a fold task peaks at 1.8 to 3.6 GB host memory and uses about one core.
 #SBATCH --partition main
 #SBATCH --job-name vip-px
 #SBATCH --output logs/%x-%A_%a.out
 #SBATCH --time 12:00:00
 #SBATCH --gpus=1
 #SBATCH --cpus-per-task 4
-#SBATCH --mem 24G
+#SBATCH --mem 12G
 
 set -euo pipefail
 shopt -s failglob

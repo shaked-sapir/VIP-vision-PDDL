@@ -1,18 +1,19 @@
 """Run one VLM over a staged set of frames and measure what it produced.
 
-The frames are staged once (``data_generator.py --gen-mode generate
---no-inference`` for a PDDLGym domain; ``src/domains/<d>/problems`` for an
-external one) so that every model classifies the same images, and the
-realised mask and flip rates against the GT trajectories are comparable
-across models::
+The frames are staged once, as a directory of problem folders that each hold
+``state_*.png``, the problem ``.pddl`` and its ground truth (a ``.trajectory``
+or a ``_trajectory.json``): ``src/domains/<d>/problems`` for depot and gripper,
+an image pool emitted by ``data_generator.py --render --no-inference`` for the
+rest. Every model then classifies the same images, and the realised mask and
+flip rates against the GT trajectories are comparable across models::
 
     python -m benchmark.vlm_precheck --domain hanoi --vendor vllm \\
-        --frames-root benchmark/data/hanoi/precheck_frames__seed7/training/trajectories
+        --frames-root benchmark/data/hanoi/precheck_frames__seed7/training/image_trajectories
     python -m benchmark.vlm_precheck --domain depot --vendor openai \\
         --frames-root src/domains/depot/problems --problems 5
 
 Output: ``benchmark/data/<domain>/<label>__model=<model>__<ts>/`` in the
-corpus layout (``training/trajectories/``, ``gt_trajectories/``) plus
+corpus layout (``training/image_trajectories/``, ``gt_trajectories/``) plus
 ``precheck_summary.json`` with per-problem rates, wall time, frame count and
 prompt-cache usage.
 """
@@ -34,15 +35,13 @@ from benchmark.algorithm_adapters.lamanna.realised_rates import (
 )
 from benchmark.data_generator import (
     _DOMAIN_REGISTRY,
-    _apply_transform,
-    _cleanup_external_source_files,
     _example_dir,
     _protocol_tag,
-    _run_generation_inference,
     build_frame_classifier,
 )
 from benchmark.experiment_running_helpers.gt_builder import export_gt_from_problem_dir
 from src.utils.config import load_config
+from src.utils.corpus_layout import FRAME_GLOB, GT_SUBPATH, IMAGE_POOL_SUBPATH
 
 
 def _problem_dirs(frames_root: Path, limit: Optional[int]) -> List[Path]:
@@ -61,6 +60,9 @@ def _usage(handler) -> Dict[str, float]:
         "prompt_tokens_total": getattr(backend, "prompt_tokens_total", 0),
         "prompt_tokens_cached": getattr(backend, "prompt_tokens_cached", 0),
         "cache_hit_ratio": getattr(backend, "cache_hit_ratio", 0.0),
+        "calls": getattr(backend, "calls", 0),
+        "completion_tokens_total": getattr(backend, "completion_tokens_total", 0),
+        "request_seconds_total": round(getattr(backend, "request_seconds_total", 0.0), 1),
     }
 
 
@@ -78,15 +80,10 @@ def _infer_one(
         frame_classifier=build_frame_classifier(workers),
         example_dir=example_dir,
     )
-    frames = len(list(target.glob("*.png")))
+    frames = len(list(target.glob(FRAME_GLOB)))
     started = time.perf_counter()
-    if registry["is_external"]:
-        handler.run_pipeline(problem_name=target.name, images_path=target)
-        export_gt_from_problem_dir(target, gt_root, target.name, needs_schema_translation=False)
-    else:
-        _run_generation_inference(handler, target.name, target, gt_root)
-        _apply_transform(registry["transform_fn"], target)
-    _cleanup_external_source_files(target)
+    handler.run_pipeline(problem_name=target.name, images_path=target)
+    export_gt_from_problem_dir(target, gt_root, target.name)
     elapsed = time.perf_counter() - started
     return {"frames": frames, "seconds": round(elapsed, 1), **_usage(handler)}
 
@@ -118,8 +115,8 @@ def run(domain: str, vendor: str, frames_root: Path, problems: Optional[int],
 
     stamp = datetime.now().strftime("%d-%m-%YT%H:%M:%S")
     experiment_dir = output_base / domain / f"{label}__model={model}{_protocol_tag(example_dir)}__{stamp}"
-    trajectories_dir = experiment_dir / "training" / "trajectories"
-    gt_root = experiment_dir / "gt_trajectories"
+    trajectories_dir = experiment_dir / IMAGE_POOL_SUBPATH
+    gt_root = experiment_dir / GT_SUBPATH
     trajectories_dir.mkdir(parents=True)
 
     summary: Dict[str, object] = {

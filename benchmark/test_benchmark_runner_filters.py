@@ -5,7 +5,11 @@
 
 import pytest
 
-from benchmark.benchmark_runner import _expand_cells, _filter_grid_points
+from benchmark.benchmark_runner import (
+    _cell_experiment_name,
+    _expand_cells,
+    _filter_grid_points,
+)
 
 CONFIG = {
     "source": "simulated",
@@ -96,3 +100,31 @@ class TestPerFoldSweepShape:
         assert len(jobs) == 2 * 9 * n_folds  # 5 domains -> 225
         for d, m, n, _f in jobs:
             assert len(_expand_cells(CONFIG, [d], [m], [n])) == 1
+
+
+class TestNoiseSeedAxis:
+    """``simulation.seeds`` adds one cell per seed, named by it."""
+
+    SEEDED = {**CONFIG, "simulation": {**CONFIG["simulation"], "seeds": [42, 142]}}
+
+    def test_without_seeds_a_cell_has_no_seed_and_the_old_name(self):
+        cell = _expand_cells(CONFIG, ["hanoi"], [0.0], [0.1])[0]
+        assert "seed" not in cell
+        assert _cell_experiment_name("run", cell) == "run__mask=0.0__noise=0.1"
+
+    def test_seeds_multiply_the_grid(self):
+        cells = _expand_cells(self.SEEDED)
+        assert len(cells) == 2 * 3 * 3 * 2
+        assert {c["seed"] for c in cells} == {42, 142}
+
+    def test_a_seeded_cell_is_named_by_its_seed(self):
+        cell = _expand_cells(self.SEEDED, ["hanoi"], [0.0], [0.1], [142])[0]
+        assert _cell_experiment_name("run", cell) == "run__mask=0.0__noise=0.1__nseed=142"
+
+    def test_an_unlisted_seed_fails(self):
+        with pytest.raises(ValueError, match="not in the config's seeds"):
+            _expand_cells(self.SEEDED, selected_seeds=[7])
+
+    def test_selecting_a_seed_without_the_axis_fails(self):
+        with pytest.raises(ValueError, match="needs simulation.seeds"):
+            _expand_cells(CONFIG, selected_seeds=[42])

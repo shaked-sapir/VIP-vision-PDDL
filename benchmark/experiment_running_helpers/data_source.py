@@ -43,6 +43,7 @@ from benchmark.experiment_running_helpers.trajectory_utils import (
 )
 from src.observation_degradation.masking import MaskingType
 from src.observation_degradation.noising import NoisingType
+from src.utils.gt_setup import GtSetup
 from src.utils.corpus_layout import GT_SUBPATH, corpus_root
 
 # Type alias: (trajectory_path, masking_path, problem_pddl_path, gt_state_indices)
@@ -98,9 +99,10 @@ class DataSource(ABC):
     def gt_lookup(self) -> Optional[Dict[str, Path]]:
         """``{problem: GT .trajectory}`` a fold's observations are measured against.
 
-        ``None`` when the source records no realised corruption per fold. The
-        image source does: its folds carry no nominal rate, so the measured one
-        is what ``fold_info.json`` records (see ``fold_corruption.py``).
+        ``None`` when the source records no realised corruption per fold. Both
+        sources here do: an image fold carries no nominal rate, and a simulated
+        fold's nominal rate is not the one in its data, so the measured one is
+        what ``fold_info.json`` records (see ``fold_corruption.py``).
         """
         return None
 
@@ -118,7 +120,12 @@ class ImageDataSource(DataSource):
     be measured. prepare() loads the correct subset for a given fold/gt_rate.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, gt_setup: GtSetup = GtSetup.INIT) -> None:
+        """Args:
+            gt_setup: Which endpoint states of each trajectory are prepared as
+                ground truth.
+        """
+        self.gt_setup = gt_setup
         self._gt_root: Optional[Path] = None
         self._gt_lookup: Optional[Dict[str, Path]] = None
 
@@ -131,6 +138,7 @@ class ImageDataSource(DataSource):
     ) -> None:
         pregenerate_all_gt_frame_axiom_files(
             problem_dirs, domain_ref_path, gt_rate_percentages, frame_axiom_mode,
+            gt_setup=self.gt_setup,
         )
         if problem_dirs:
             self._gt_root = corpus_root(problem_dirs[0]) / GT_SUBPATH
@@ -165,6 +173,8 @@ class SimulatedDataSource(DataSource):
     setup() is a no-op — no disk pre-generation is needed.
     prepare() loads GT trajectory files and applies synthetic masking + noise
     on the fly for each fold, using fold-offset seeds for reproducibility.
+    The endpoint states ``gt_setup`` gives are left as ground truth; a fold's
+    realised corruption is measured against the same GT trajectories.
     """
 
     def __init__(
@@ -175,7 +185,21 @@ class SimulatedDataSource(DataSource):
         noising_strategy: NoisingType = NoisingType.PERCENTAGE,
         noising_p: float = 0.15,
         seed: int = 42,
+        gt_setup: GtSetup = GtSetup.INIT,
     ) -> None:
+        """Args:
+            gt_setup: Which endpoint states of each trajectory stay ground
+                truth. The initial state must be one of them.
+
+        Raises:
+            ValueError: if ``gt_setup`` does not give the initial state.
+        """
+        if not gt_setup.gives_init:
+            raise ValueError(
+                f"SimulatedDataSource needs a gt_setup that gives the initial state; "
+                f"got '{gt_setup.value}'"
+            )
+        self.gt_setup = gt_setup
         self._gt_paths = gt_trajectory_paths
         self._masking_strategy = masking_strategy
         self._masking_p = masking_p
@@ -202,6 +226,18 @@ class SimulatedDataSource(DataSource):
     @property
     def noising_strategy(self) -> NoisingType:
         return self._noising_strategy
+
+    @property
+    def seed(self) -> int:
+        return self._seed
+
+    @property
+    def gt_lookup(self) -> Optional[Dict[str, Path]]:
+        return self._gt_lookup
+
+    @property
+    def gt_root(self) -> Optional[Path]:
+        return self._gt_paths[0].parent.parent if self._gt_paths else None
 
     def setup(
         self,
@@ -251,6 +287,7 @@ class SimulatedDataSource(DataSource):
             noising_strategy=self._noising_strategy,
             noising_p=self._noising_p,
             seed=self._seed + fold,
+            gt_setup=self.gt_setup,
         )
 
         # Persist the degraded (masked + flipped) observations to the cell so
@@ -259,17 +296,18 @@ class SimulatedDataSource(DataSource):
         # dir, where it actually lives (gt_trajectories/ holds only .trajectory).
         original_obs_dir = output_dir / "original_observations"
         problem_pddls = [d / f"{d.name}.pddl" for d in selected_dirs]
-        naming = [(None, None, pddl, {0}) for pddl in problem_pddls]
+        gt_indices = [gt_source_indices[index] for index in range(len(observations))]
+        naming = [(None, None, pddl, gt) for pddl, gt in zip(problem_pddls, gt_indices)]
         save_fold_observations(observations, naming, original_obs_dir, "original_observation")
 
         prepared: List[PreparedTrajectory] = []
-        for problem_dir, problem_pddl in zip(selected_dirs, problem_pddls):
+        for problem_dir, problem_pddl, gt in zip(selected_dirs, problem_pddls, gt_indices):
             stem = f"original_observation_{problem_dir.name}"
             prepared.append((
                 original_obs_dir / f"{stem}.trajectory",
                 original_obs_dir / f"{stem}.masking_info",
                 problem_pddl,
-                {0},
+                set(gt),
             ))
 
         print(f"  ✓ Simulated {len(observations)} noisy observations "

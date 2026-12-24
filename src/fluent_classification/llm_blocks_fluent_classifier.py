@@ -69,7 +69,7 @@ class LLMBlocksFluentClassifier(LLMFluentClassifier):
         """Returns the system prompt for the Blocks domain."""
         assert self.type_to_objects is not None, "type_to_objects must be set before getting system prompt."
 
-        return confidence_system_prompt(self.type_to_objects['block'])
+        return confidence_system_prompt(sorted(self.type_to_objects['block']))
 
     @staticmethod
     def _alter_predicate_from_llm_to_problem(predicate: str) -> str:

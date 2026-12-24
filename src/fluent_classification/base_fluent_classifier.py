@@ -21,3 +21,7 @@ class FluentClassifier(ABC):
          :return: a dict the form of {predicate_name: True/False} or {predicate_name: probability}
         """
         raise NotImplementedError
+
+    def unobserved(self) -> Dict[str, PredicateTruthValue]:
+        """The dict ``classify`` returns for a frame that is not classified: every predicate ``UNCERTAIN``."""
+        raise NotImplementedError

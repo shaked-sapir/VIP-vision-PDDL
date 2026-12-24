@@ -1,0 +1,67 @@
+[
+    {
+        "step": 1,
+        "current_state": {
+            "literals": [
+                "at(p1:package,d1:depot)",
+                "at(p2:package,d2:depot)",
+                "at(p3:package,d1:depot)",
+                "at-crane(c1:crane,d1:depot)",
+                "at-crane(c2:crane,d2:depot)",
+                "at-pile(pile1:pile,d1:depot)",
+                "at-pile(pile2:pile,d2:depot)",
+                "at-truck(t1:truck,d2:depot)",
+                "clear(p1:package)",
+                "clear(p2:package)",
+                "empty-crane(c1:crane)",
+                "empty-crane(c2:crane)",
+                "on(p1:package,p3:package)",
+                "on-pile(p2:package,pile2:pile)",
+                "on-pile(p3:package,pile1:pile)"
+            ],
+            "objects": [
+                "c1:crane",
+                "c2:crane",
+                "d1:depot",
+                "d2:depot",
+                "p1:package",
+                "p2:package",
+                "p3:package",
+                "pile1:pile",
+                "pile2:pile",
+                "t1:truck"
+            ]
+        },
+        "ground_action": "lift(c2:crane, p2:package, pile2:pile, d2:depot)",
+        "next_state": {
+            "literals": [
+                "at(p1:package,d1:depot)",
+                "at(p2:package,d2:depot)",
+                "at(p3:package,d1:depot)",
+                "at-crane(c1:crane,d1:depot)",
+                "at-crane(c2:crane,d2:depot)",
+                "at-pile(pile1:pile,d1:depot)",
+                "at-pile(pile2:pile,d2:depot)",
+                "at-truck(t1:truck,d2:depot)",
+                "clear(p1:package)",
+                "clear(pile2:pile)",
+                "empty-crane(c1:crane)",
+                "holding(c2:crane,p2:package)",
+                "on(p1:package,p3:package)",
+                "on-pile(p3:package,pile1:pile)"
+            ],
+            "objects": [
+                "c1:crane",
+                "c2:crane",
+                "d1:depot",
+                "d2:depot",
+                "p1:package",
+                "p2:package",
+                "p3:package",
+                "pile1:pile",
+                "pile2:pile",
+                "t1:truck"
+            ]
+        }
+    }
+]

@@ -99,6 +99,8 @@ class ImageLLMBackendFactory:
                 temperature=temperature,
                 base_url=os.environ.get("VIP_LLM_BASE_URL", config[vendor].get("base_url")),
                 request_extras=config[vendor].get("request_extras"),
+                example_message_format=config[vendor].get("example_message_format", "parts"),
+                answer_format=config[vendor].get("answer_format", "strict"),
             )
         else:
             raise ValueError(

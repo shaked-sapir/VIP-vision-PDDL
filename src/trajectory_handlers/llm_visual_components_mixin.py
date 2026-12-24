@@ -1,11 +1,15 @@
 """Mixin providing LLM-based object detector and fluent classifier initialization."""
 
 from pathlib import Path
-from typing import Dict, List, Type
+from typing import Dict, List, Optional, Type
 
 from pddl_plus_parser.lisp_parsers import DomainParser
 
 from src.fluent_classification.base_fluent_classifier import FluentClassifier
+from src.fluent_classification.classification_cache import (
+    CachingFluentClassifier,
+    ClassificationCache,
+)
 from src.fluent_classification.image_llm_backend_factory import ImageLLMBackendFactory
 from src.object_detection.base_object_detector import ObjectDetector
 
@@ -24,8 +28,17 @@ class LLMVisualComponentsMixin:
     classifier_class: Type[FluentClassifier]
 
     def __init__(self, *, pddl_domain_file: Path, vendor: str = "openai",
-                 example_dir: Path | None = None, **kwargs):
+                 example_dir: Path | None = None,
+                 classification_cache: Optional[ClassificationCache] = None, **kwargs):
+        """Args:
+            pddl_domain_file: The domain the classified predicates belong to.
+            vendor: A vendor block of ``config.yaml``.
+            example_dir: The held-out one-shot example folder, or ``None``.
+            classification_cache: The per-image classification cache;
+                ``None`` classifies every frame.
+        """
         super().__init__(**kwargs)
+        self.classification_cache = classification_cache
         self.vendor = vendor
         self.example_dir = Path(example_dir) if example_dir else None
         self.domain = DomainParser(pddl_domain_file, partial_parsing=True).parse_domain()
@@ -53,3 +66,6 @@ class LLMVisualComponentsMixin:
             init_state_image_path=init_state_image_path,
             example_dir=self.example_dir,
         )
+        if self.classification_cache is not None:
+            self.fluent_classifier = CachingFluentClassifier(
+                self.fluent_classifier, self.classification_cache)
