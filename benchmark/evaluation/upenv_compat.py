@@ -1,8 +1,9 @@
+import logging
 import os
 import tempfile
 from collections import defaultdict
 from functools import cached_property
-from typing import Any, Dict, List, Set, TypeVar
+from typing import Any, Dict, List, Optional, Set, TypeVar
 
 from amlgym.modeling.env import Env
 from tarski.grounding import LPGroundingStrategy
@@ -12,6 +13,10 @@ from unified_planning.io import PDDLReader, PDDLWriter
 from unified_planning.model import Fluent, Problem, UPState
 from unified_planning.plans import ActionInstance
 from unified_planning.shortcuts import BoolType, FALSE, TRUE, SequentialSimulator
+
+from benchmark.evaluation.applicable_actions import PreconditionMatcher, UnsupportedProblem
+
+logger = logging.getLogger(__name__)
 
 ObservationType = TypeVar("ObservationType")
 
@@ -112,7 +117,23 @@ class CompatibleUPEnv(Env):
     def ground_actions(self) -> Dict[str, Any]:
         return self._grounder.ground_actions()
 
+    @cached_property
+    def _matcher(self) -> Optional[PreconditionMatcher]:
+        """The precondition matcher, or ``None`` for a problem it does not support."""
+        try:
+            return PreconditionMatcher(self.problem)
+        except UnsupportedProblem as error:
+            logger.warning("Checking every ground action: %s", error)
+            return None
+
     def applicable_actions(self, state) -> Dict[str, Set[str]]:
+        """Action name -> labels of the ground actions applicable in ``state``."""
+        if isinstance(state, (set, frozenset, list)) and self._matcher is not None:
+            return self._matcher.applicable_actions(l for l in state if not l.startswith("(not "))
+        return self.applicable_actions_by_enumeration(state)
+
+    def applicable_actions_by_enumeration(self, state) -> Dict[str, Set[str]]:
+        """:meth:`applicable_actions`, asking the simulator about every ground action."""
         if isinstance(state, Set) or isinstance(state, List):
             state = self._state_from_literals(state)
 
