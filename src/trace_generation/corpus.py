@@ -15,9 +15,9 @@ import logging
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, Optional, Sequence, Tuple
 
-from src.trace_generation.cutter import CutMode, cut
+from src.trace_generation.cutter import CutMode, Window, cut
 from src.trace_generation.emitter import (
     IMAGE_POOL_SUBPATH,
     POOL_SUBPATH,
@@ -166,24 +166,54 @@ def generate_corpus(
                        num_problems, len(windows))
 
     described = source.describe()
-    domain_name = source.domain_name
+    return emit_corpus(
+        [(window, described["source_file"]) for window in windows],
+        domain_name=source.domain_name,
+        corpus_root=corpus_root,
+        params=_manifest_params(described, cut_mode, length_range, skip,
+                                num_problems, seed, render, len(windows), extra_info),
+        num_requested=num_problems,
+        problem_prefix=problem_prefix,
+        render=render,
+    )
+
+
+def emit_corpus(
+    windows: Sequence[Tuple[Window, str]],
+    *,
+    domain_name: str,
+    corpus_root: Path,
+    params: Dict[str, Any],
+    num_requested: Optional[int] = None,
+    problem_prefix: str = DEFAULT_PROBLEM_PREFIX,
+    render: bool = False,
+) -> Corpus:
+    """Write ``windows`` as consecutively numbered problem folders plus the manifest.
+
+    Args:
+        windows: ``(window, source file)`` pairs, in problem order.
+        domain_name: The ``(:domain ...)`` name the problems reference.
+        corpus_root: Directory to write the corpus into; created if absent.
+        params: Generation parameters recorded in ``generation_info.json``.
+        num_requested: How many problems the caller asked for.
+        problem_prefix: Folder name prefix; folders are numbered from 0.
+        render: Copy each window's frames as ``state_*.png``.
+    """
+    corpus_root = Path(corpus_root)
     problems = tuple(
         emit_window(window, problem_name=f"{problem_prefix}{index}", index=index,
                     domain_name=domain_name, corpus_root=corpus_root,
-                    render=render, source=described["source_file"])
-        for index, window in enumerate(windows)
+                    render=render, source=source_file)
+        for index, (window, source_file) in enumerate(windows)
     )
-
-    info = build_generation_info(problems, _manifest_params(
-        described, cut_mode, length_range, skip, num_problems, seed,
-        render, len(problems), extra_info))
+    info = build_generation_info(problems, params)
     return Corpus(
         root=corpus_root,
         trajectories_dir=corpus_root / POOL_SUBPATH,
         problems=problems,
         info=info,
         info_file=write_generation_info(corpus_root, info),
-        problems_requested=num_problems,
+        problems_requested=num_requested,
         image_trajectories_dir=(corpus_root / IMAGE_POOL_SUBPATH
                                 if any(p.rendered for p in problems) else None),
     )
